@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 // import api from '../api'; // 백엔드 통신용 axios 설정이 있다면 주석을 해제하세요.
 
 const Dashboard = () => {
   const [selectedFile, setSelectedFile] = useState(null);
+  const navigate = useNavigate();
 
   // 1. 전체 컨테이너
   const containerStyle = {
@@ -78,12 +80,12 @@ const Dashboard = () => {
 
     // 서버로 보낼 바구니 생성
     const formData = new FormData();
-    formData.append('file', selectedFile); 
+    formData.append('file', selectedFile);
     formData.append('file_type', isPDF ? 'pdf' : 'audio'); // 백엔드 구분용 데이터
 
     try {
       alert(`${selectedFile.name} 분석을 시작합니다. 잠시만 기다려주세요!`);
-      
+
       /* // 실제 백엔드 연동 시 아래 주석을 해제하세요
       const response = await api.post('/upload', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
@@ -98,6 +100,15 @@ const Dashboard = () => {
     }
   };
 
+  // 로그아웃
+  const handleLogout = () => {
+    // 나중에 여기에 세션 삭제나 토큰 삭제 로직이 들어갈 예정입니다.
+    if (window.confirm("로그아웃 하시겠습니까?")) {
+      alert("로그아웃 되었습니다.");
+      navigate('/login'); // 4. 로그인 페이지로 이동 (경로가 '/'라면 '/'로 수정)
+    }
+  };
+
   return (
     <div style={containerStyle}>
       <aside style={sidebarStyle}>
@@ -109,7 +120,19 @@ const Dashboard = () => {
           <div style={{ padding: '12px', opacity: 0.8 }}>📂 내 강의 노트</div>
           <div style={{ padding: '12px', opacity: 0.8 }}>⚙️ 설정</div>
         </nav>
-        <button style={{ padding: '10px', backgroundColor: 'white', color: '#4CAF50', border: 'none', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>
+        {/* 5. 로그아웃 버튼에 onClick 연결 */}
+        <button
+          onClick={handleLogout}
+          style={{
+            padding: '10px',
+            backgroundColor: 'white',
+            color: '#4CAF50',
+            border: 'none',
+            borderRadius: '6px',
+            fontWeight: 'bold',
+            cursor: 'pointer' // 마우스 올리면 손가락 모양으로
+          }}
+        >
           로그아웃
         </button>
       </aside>
@@ -167,7 +190,7 @@ const Dashboard = () => {
             {selectedFile && (
               <div style={{ marginTop: '20px' }}>
                 <p style={{ fontWeight: 'bold', color: '#333' }}>선택됨: {selectedFile.name}</p>
-                <button 
+                <button
                   onClick={handleUpload} // 버튼 클릭 시 handleUpload 실행
                   style={{
                     padding: '12px 40px', backgroundColor: '#333', color: 'white',

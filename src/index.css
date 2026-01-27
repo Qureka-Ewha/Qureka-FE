@@ -1,0 +1,12 @@
+/* 브라우저 기본 여백 제거 및 크기 계산 방식 고정 */
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow-x: hidden; /* 가로 스크롤 절대 방지 */
+}
+
+* {
+  box-sizing: border-box; /* 패딩이 너비에 영향을 주지 않도록 설정 */
+}
