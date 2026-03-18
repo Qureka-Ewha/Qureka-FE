@@ -88,7 +88,7 @@ const SignupPage = () => {
               </div>
               <div style={{ flex: 1 }}>
                 <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>학년</label>
-                <input type="text" value={grade} onChange={(e) => setGrade(e.target.value)} required style={inputStyle} placeholder="예: 3학년, 대학교 2학년" />
+                <input type="text" value={grade} onChange={(e) => setGrade(e.target.value)} required style={inputStyle} placeholder="1" />
               </div>
             </div>
 
