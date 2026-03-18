@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import SignupPage from './pages/SignupPage';
 import LoginPage from './pages/LoginPage';
 import Dashboard from './pages/Dashboard';
+import ChatPage from './pages/ChatPage';
 
 function App() {
   return (
@@ -18,6 +19,9 @@ function App() {
 
         {/* 대시보드 */}
         <Route path="/dashboard" element={<Dashboard />} />
+        
+        {/* 채팅화면 */}
+        <Route path="/chat" element={<ChatPage />} />
       </Routes>
     </BrowserRouter>
   );
