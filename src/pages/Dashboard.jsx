@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { jwtDecode } from "jwt-decode"; // 🌟 [추가됨] 토큰 해독기 불러오기
 
 const Dashboard = () => {
   const [selectedFile, setSelectedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const navigate = useNavigate();
 
-  // 로그인 확인
   useEffect(() => {
     if (!localStorage.getItem('accessToken')) {
       alert("로그인이 필요합니다.");
@@ -14,7 +14,6 @@ const Dashboard = () => {
     }
   }, [navigate]);
 
-  // (스타일 코드는 기존과 동일하게 유지)
   const containerStyle = { display: 'flex', minHeight: '100vh', width: '100vw', fontFamily: 'sans-serif', backgroundColor: '#f8f9fa', overflowX: 'hidden' };
   const sidebarStyle = { width: '260px', minWidth: '260px', backgroundColor: '#4CAF50', color: 'white', padding: '30px', display: 'flex', flexDirection: 'column', backgroundImage: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', boxSizing: 'border-box' };
   const mainAreaStyle = { flex: 1, display: 'flex', flexDirection: 'column', backgroundColor: '#f8f9fa' };
@@ -25,42 +24,36 @@ const Dashboard = () => {
     setSelectedFile(e.target.files[0]);
   };
 
-  // 🌟 [핵심] 서버로 파일 전송 -> 확정 -> 채팅창 이동
-const handleUpload = async () => {
+  const handleUpload = async () => {
     if (!selectedFile) return alert("파일을 먼저 선택해주세요!");
 
-    // 테스트를 위해 바로 버튼을 '분석 중...'으로 변경
-    setIsUploading(true);
-
-    // 🌟 [임시 UI 테스트용] 1초 뒤에 가짜 데이터를 들고 채팅방으로 쓩 이동!
-    setTimeout(() => {
-      setIsUploading(false);
-      navigate('/chat', {
-        state: { 
-          sessionId: 999, // 가짜 채팅방 번호
-          firstQuestion: "[UI 테스트 모드] 반갑습니다! 화면 디자인이 예쁘게 잘 나왔나요? 아무 메시지나 전송해 보세요!" 
-        }
-      });
-    }, 1000);
-
-
-    /* =========================================================
-       🚨 [진짜 백엔드 통신 코드] 나중에 API 한도가 풀리면 
-       위의 setTimeout 부분을 지우고 이 주석을 해제하세요! 🚨
-       =========================================================
     const lectureTitle = prompt("이 파일의 강의 제목을 입력해주세요:", "나의 첫번째 강의");
-    if (!lectureTitle) {
-      setIsUploading(false);
-      return; 
+    if (!lectureTitle) return;
+
+    // 🌟 [핵심 추가 부분] 내 출입증(토큰)에서 진짜 내 번호 찾기!
+    const token = localStorage.getItem('accessToken');
+    if (!token) return alert("로그인 정보가 없습니다. 다시 로그인해주세요.");
+    
+    let realUserId;
+    try {
+      const decodedToken = jwtDecode(token);
+      realUserId = decodedToken.user_id; // 백엔드가 방금 넣어준 진짜 내 아이디(user_id)를 꺼냅니다!
+    } catch (error) {
+      console.error("토큰 해독 실패:", error);
+      return alert("로그인 정보가 유효하지 않습니다.");
     }
+
+    setIsUploading(true);
 
     try {
       const formData = new FormData();
       formData.append('file', selectedFile);
       formData.append('lecture_title', lectureTitle);
-      formData.append('user_id', 1);
+      
+      // 🌟 [수정됨] 1 대신 방금 찾은 진짜 내 아이디를 넣습니다!
+      formData.append('user_id', realUserId); 
 
-      const uploadRes = await fetch('http://127.0.0.1:8000/upload', {
+      const uploadRes = await fetch('http://127.0.0.1:8000/files/upload', {
         method: 'POST',
         body: formData,
       });
@@ -70,7 +63,8 @@ const handleUpload = async () => {
       const fileId = uploadData.file_id;
 
       alert("업로드 완료! AI가 문서를 읽고 첫 질문을 준비 중입니다...");
-      const confirmRes = await fetch(`http://127.0.0.1:8000/confirm/${fileId}`, {
+      
+      const confirmRes = await fetch(`http://127.0.0.1:8000/files/confirm/${fileId}`, {
         method: 'POST'
       });
 
@@ -90,7 +84,6 @@ const handleUpload = async () => {
     } finally {
       setIsUploading(false);
     }
-    ========================================================= */
   };
 
   const handleLogout = () => {

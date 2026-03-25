@@ -4,6 +4,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 const ChatPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  
+  // 대시보드에서 넘겨준 session_id와 첫 질문을 받습니다.
   const { sessionId, firstQuestion } = location.state || {};
 
   const [messages, setMessages] = useState([
@@ -12,7 +14,7 @@ const ChatPage = () => {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // 🌟 왼쪽 탭에 보여줄 가짜 대화 목록 (나중에는 백엔드에서 받아오면 됩니다!)
+  // 🌟 왼쪽 탭에 보여줄 대화 목록 (추후 백엔드에서 이전 채팅 목록을 받아오면 됩니다)
   const [chatHistory, setChatHistory] = useState([
     { id: 999, title: "나의 첫번째 강의 (현재)" },
     { id: 998, title: "운영체제 3주차 복습" },
@@ -20,70 +22,68 @@ const ChatPage = () => {
   ]);
 
   useEffect(() => {
-    if (!localStorage.getItem('accessToken')) {
-      alert("로그인이 필요합니다.");
-      navigate('/login');
+    // 세션 ID가 없거나 토큰이 없으면 대시보드로 쫓아냅니다.
+    if (!sessionId || !localStorage.getItem('accessToken')) {
+      alert("잘못된 접근이거나 로그인이 필요합니다.");
+      navigate('/dashboard');
     }
-  }, [navigate]);
+  }, [navigate, sessionId]);
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!input.trim()) return;
 
+    // 1. 내 메시지 화면에 띄우기
     const userMessageText = input;
     setMessages((prev) => [...prev, { sender: 'user', text: userMessageText }]);
     setInput('');
     setIsLoading(true);
 
-    // 🌟 [UI 테스트용] 1초 뒤에 가짜 답변이 오도록 설정
-    setTimeout(() => {
-      setMessages((prev) => [...prev, { 
-        sender: 'ai', 
-        text: "화면이 넓어지니 훨씬 보기 좋네요! 왼쪽 대화 목록 탭도 아주 깔끔하게 들어갔습니다. 😎" 
-      }]);
-      setIsLoading(false);
-    }, 1000);
-
-    /* 🚨 [진짜 백엔드 통신 코드] 나중에 API 한도가 풀리면 주석을 해제하세요! 🚨
     try {
       const token = localStorage.getItem('accessToken');
+      
       const formData = new FormData();
       formData.append('user_message', userMessageText);
 
-      const response = await fetch(`http://127.0.0.1:8000/talk/${sessionId}`, { 
+      // 2. 백엔드로 채팅 보내기
+      const response = await fetch(`http://127.0.0.1:8000/chat/talk/${sessionId}`, { 
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
-        body: formData,
+        headers: {
+          'Authorization': `Bearer ${token}` 
+        },
+        body: formData, 
       });
 
       if (response.ok) {
         const data = await response.json();
+        // 3. AI 답변과 참조한 페이지 번호 화면에 띄우기
         const replyText = data.ai_reply;
         const sourcePages = data.source_pages && data.source_pages.length > 0 
-          ? ` (참조: ${data.source_pages.join(', ')}쪽)` : '';
+          ? ` (참조: ${data.source_pages.join(', ')}쪽)` 
+          : '';
+
         setMessages((prev) => [...prev, { sender: 'ai', text: replyText + sourcePages }]);
       } else {
-        alert("전송 실패했습니다.");
+        const err = await response.json();
+        alert(`전송 실패: ${err.detail}`);
       }
     } catch (error) {
       console.error("채팅 에러:", error);
+      alert("서버와 연결할 수 없습니다.");
     } finally {
       setIsLoading(false);
     }
-    ======================================================== */
   };
 
   // 🎨 스타일 정의
   const containerStyle = { display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden', fontFamily: 'sans-serif' };
   
-  // 1. 왼쪽 대화 목록 탭 (대시보드와 통일감 있는 초록색 그라데이션)
   const sidebarStyle = { 
     width: '280px', minWidth: '280px', backgroundColor: '#4CAF50', 
     backgroundImage: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', 
     color: 'white', display: 'flex', flexDirection: 'column' 
   };
   
-  // 2. 오른쪽 메인 채팅 영역
   const chatAreaStyle = { flex: 1, display: 'flex', flexDirection: 'column', backgroundColor: '#f4f5f7' };
 
   return (
@@ -120,14 +120,11 @@ const ChatPage = () => {
 
       {/* ================= 2. 오른쪽 메인 채팅 영역 ================= */}
       <main style={chatAreaStyle}>
-        {/* 채팅방 상단 헤더 */}
         <header style={{ height: '70px', backgroundColor: 'white', borderBottom: '1px solid #e0e0e0', display: 'flex', alignItems: 'center', padding: '0 30px', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}>
-          <h2 style={{ margin: 0, fontSize: '20px', color: '#333' }}>Qureka AI 파트너 (나의 첫번째 강의)</h2>
+          <h2 style={{ margin: 0, fontSize: '20px', color: '#333' }}>Qureka AI 파트너</h2>
         </header>
 
-        {/* 대화 내용이 뜨는 곳 */}
         <div style={{ flex: 1, padding: '40px', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-          {/* 말풍선들이 너무 넓게 퍼지지 않도록 가운데 정렬 박스 추가 */}
           <div style={{ maxWidth: '900px', margin: '0 auto', width: '100%' }}>
             {messages.map((msg, index) => (
               <div key={index} style={{ display: 'flex', justifyContent: msg.sender === 'user' ? 'flex-end' : 'flex-start', marginBottom: '24px' }}>
@@ -150,7 +147,6 @@ const ChatPage = () => {
           </div>
         </div>
 
-        {/* 메시지 입력창 */}
         <div style={{ padding: '20px 40px', backgroundColor: 'white', borderTop: '1px solid #e0e0e0' }}>
           <form onSubmit={handleSendMessage} style={{ display: 'flex', maxWidth: '900px', margin: '0 auto' }}>
             <input 
