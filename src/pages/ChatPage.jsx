@@ -13,11 +13,16 @@ const ChatPage = () => {
   
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  
+  const [editingSessionId, setEditingSessionId] = useState(null); 
+  const [editTitle, setEditTitle] = useState(''); 
+
+  // 리포트 상태 관리
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [reportData, setReportData] = useState(null);
+  const [isReportLoading, setIsReportLoading] = useState(false); 
 
-  const [editingSessionId, setEditingSessionId] = useState(null); // 수정 중인 방 번호
-  const [editTitle, setEditTitle] = useState(''); // 새로 타이핑하는 방 이름
-
+  // 1. 초기 대화 목록 불러오기
   useEffect(() => {
     const fetchSessions = async () => {
       const token = localStorage.getItem('accessToken');
@@ -46,6 +51,7 @@ const ChatPage = () => {
     fetchSessions();
   }, [navigate, sessionId]);
 
+  // 2. 방 변경 시 과거 대화 불러오기
   useEffect(() => {
     const fetchHistory = async () => {
       if (!activeSessionId) return;
@@ -75,40 +81,116 @@ const ChatPage = () => {
 
   const handleRoomClick = (id) => setActiveSessionId(id);
 
-  const handleReportClick = () => {
+// 🌟 3. [리포트] 진짜 API 찔러서 데이터 받아오기 (변환 로직 포함!)
+  const handleReportClick = async () => {
     if (messages.length < 3) {
       alert("아직 대화 로그가 부족해요! AI와 충분한 대화 후 다시 시도해보세요.");
       return;
     }
-    setIsReportModalOpen(true);
+    
+    setIsReportLoading(true);
+    const token = localStorage.getItem('accessToken');
+    
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/analysis/report/${activeSessionId}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+
+        // 🌟🌟🌟 [데이터 변환 마법] 백엔드 딕셔너리를 프론트엔드 트리로 바꿉니다! 🌟🌟🌟
+        let formattedTree = null;
+        
+        // 백엔드가 준 tree 데이터가 텅 비어있지 않다면 변환 시작!
+        if (data.tree && Object.keys(data.tree).length > 0) {
+          const rootName = Object.keys(data.tree)[0]; // 제일 첫 번째 키값 (예: "운영체제")
+          const childrenArray = data.tree[rootName];  // 그 안에 든 배열 (예: ["프로세스", "스레드"])
+
+          // react-d3-tree가 좋아하는 { name: ..., children: [...] } 모양으로 재포장!
+          formattedTree = {
+            name: rootName,
+            children: childrenArray.map(childName => ({ name: childName })) 
+          };
+        }
+
+        // 변환이 끝난 예쁜 트리를 기존 data에 덮어씌워서 저장합니다.
+        setReportData({
+          ...data,
+          tree: formattedTree 
+        }); 
+        
+        setIsReportModalOpen(true); // 모달창 짠!
+      } else {
+        alert("리포트를 생성하는데 실패했습니다.");
+      }
+    } catch (error) {
+      console.error("리포트 에러:", error);
+      alert("서버 통신 중 에러가 발생했습니다.");
+    } finally {
+      setIsReportLoading(false);
+    }
   };
 
+  // 🌟 4. [삭제 API 연동] DELETE 통신 적용
   const handleDeleteSession = async (e, id) => {
-    e.stopPropagation(); // 방 입장(클릭) 이벤트가 같이 실행되는 걸 막아줍니다!
+    e.stopPropagation(); 
     if (!window.confirm("정말로 이 대화 기록을 삭제하시겠습니까?")) return;
 
-    // TODO: 여기에 나중에 백엔드 DELETE API 통신 코드가 들어갑니다!
-    // 성공했다고 가정하고 프론트엔드 화면에서 임시로 지워주기
-    setChatHistory(prev => prev.filter(chat => chat.session_id !== id));
-    if (activeSessionId === id) setActiveSessionId(null); // 지운 방을 보고 있었다면 방 닫기
+    const token = localStorage.getItem('accessToken');
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/chat/sessions/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+
+      if (res.ok) {
+        setChatHistory(prev => prev.filter(chat => chat.session_id !== id));
+        if (activeSessionId === id) setActiveSessionId(null); 
+      } else {
+        alert("삭제에 실패했습니다.");
+      }
+    } catch (error) {
+      console.error("삭제 에러:", error);
+      alert("서버와 연결할 수 없습니다.");
+    }
   };
 
+  // 수정 모드 켜기
   const handleEditClick = (e, id, currentTitle) => {
     e.stopPropagation();
     setEditingSessionId(id);
-    setEditTitle(currentTitle); // 원래 이름을 입력창에 미리 띄워줌
+    setEditTitle(currentTitle); 
   };
 
+  // 🌟 5. [수정 API 연동] PATCH 통신 및 FormData 적용
   const handleSaveTitle = async (e, id) => {
     e.stopPropagation();
     if (!editTitle.trim()) return;
 
-    // TODO: 여기에 나중에 백엔드 PUT API 통신 코드가 들어갑니다!
-    // 성공했다고 가정하고 프론트엔드 화면에서 이름 바꿔주기
-    setChatHistory(prev => prev.map(chat => 
-      chat.session_id === id ? { ...chat, title: editTitle } : chat
-    ));
-    setEditingSessionId(null); // 수정 모드 종료
+    const token = localStorage.getItem('accessToken');
+    const formData = new FormData();
+    formData.append('title', editTitle); // 백엔드 Form(...) 형식에 맞춰 전송
+
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/chat/sessions/${id}`, {
+        method: 'PATCH', // 백엔드 @router.patch 에 맞춤
+        headers: { 'Authorization': `Bearer ${token}` },
+        body: formData
+      });
+
+      if (res.ok) {
+        setChatHistory(prev => prev.map(chat => 
+          chat.session_id === id ? { ...chat, title: editTitle } : chat
+        ));
+        setEditingSessionId(null); 
+      } else {
+        alert("이름 수정에 실패했습니다.");
+      }
+    } catch (error) {
+      console.error("수정 에러:", error);
+      alert("서버와 연결할 수 없습니다.");
+    }
   };
 
   const handleSendMessage = async (e) => {
@@ -154,51 +236,58 @@ const ChatPage = () => {
 
   return (
     <div style={containerStyle}>
-      {/* 1. 사이드바 (변경 없음) */}
       <aside style={sidebarStyle}>
         <div style={{ padding: '30px 20px', borderBottom: '1px solid rgba(255,255,255,0.2)' }}>
-          <h2 style={{ margin: 0, fontSize: '22px' }}>💬 이전 대화 목록</h2>
+          <h2 style={{ margin: 0, fontSize: '22px' }}>이전 대화 목록</h2>
         </div>
         <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
           {chatHistory.map((chat) => (
-            <div 
-              key={chat.session_id} 
-              onClick={() => handleRoomClick(chat.session_id)}
-              style={{
-                padding: '16px', marginBottom: '12px', borderRadius: '10px', cursor: 'pointer',
-                backgroundColor: activeSessionId === chat.session_id ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.1)',
-                fontWeight: activeSessionId === chat.session_id ? 'bold' : 'normal',
-                boxShadow: activeSessionId === chat.session_id ? '0 2px 5px rgba(0,0,0,0.2)' : 'none',
-                transition: 'background-color 0.2s',
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center' // 🌟 아이콘을 오른쪽으로 밀어내기 위해 추가!
-              }}
-            >
-              {/* 🌟 수정 모드일 때 vs 아닐 때 화면 다르게 보여주기 */}
+            <div key={chat.session_id} onClick={() => handleRoomClick(chat.session_id)} style={{ padding: '16px', marginBottom: '12px', borderRadius: '10px', cursor: 'pointer', backgroundColor: activeSessionId === chat.session_id ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.1)', fontWeight: activeSessionId === chat.session_id ? 'bold' : 'normal', boxShadow: activeSessionId === chat.session_id ? '0 2px 5px rgba(0,0,0,0.2)' : 'none', transition: 'background-color 0.2s', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               {editingSessionId === chat.session_id ? (
-                // [수정 모드] 입력창
                 <div style={{ display: 'flex', width: '100%', gap: '5px' }}>
-                  <input 
-                    value={editTitle} 
-                    onChange={(e) => setEditTitle(e.target.value)}
-                    onClick={(e) => e.stopPropagation()} // 클릭 시 방 입장되는 것 방지
-                    autoFocus
-                    style={{ flex: 1, padding: '5px', borderRadius: '5px', border: 'none' }}
-                  />
+                  <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} onClick={(e) => e.stopPropagation()} autoFocus style={{ flex: 1, padding: '5px', borderRadius: '5px', border: 'none' }} />
                   <button onClick={(e) => handleSaveTitle(e, chat.session_id)} style={{ padding: '5px 10px', border: 'none', borderRadius: '5px', backgroundColor: '#2E7D32', color: 'white', cursor: 'pointer' }}>저장</button>
                   <button onClick={(e) => { e.stopPropagation(); setEditingSessionId(null); }} style={{ padding: '5px', border: 'none', background: 'none', color: '#fff', cursor: 'pointer' }}>❌</button>
                 </div>
               ) : (
-                // [일반 모드] 방 이름 + 아이콘들
                 <>
                   <div style={{ flex: 1, overflow: 'hidden' }}>
                     <div style={{ fontSize: '15px', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>{chat.title}</div>
                     <div style={{ fontSize: '11px', marginTop: '5px', opacity: 0.7 }}>{new Date(chat.created_at).toLocaleDateString()}</div>
                   </div>
-                  
-                  {/* 🌟 수정/삭제 버튼 (현재 선택된 방일 때만 보이거나, 마우스 올릴 때 보이게 하면 더 깔끔합니다) */}
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <span onClick={(e) => handleEditClick(e, chat.session_id, chat.title)} style={{ cursor: 'pointer', fontSize: '14px' }}>✏️</span>
-                    <span onClick={(e) => handleDeleteSession(e, chat.session_id)} style={{ cursor: 'pointer', fontSize: '14px' }}>🗑️</span>
+                  {/* 🌟 수정됨: 요란한 이모지 대신 모던한 SVG 라인 아이콘 적용 */}
+                  <div style={{ display: 'flex', gap: '10px', color: '#888' }}>
+                    
+                    {/* ✏️ 수정 아이콘 */}
+                    <span 
+                      onClick={(e) => handleEditClick(e, chat.session_id, chat.title)} 
+                      style={{ cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                      title="이름 수정"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" 
+                           style={{ transition: 'color 0.2s' }} 
+                           onMouseEnter={(e) => e.currentTarget.style.color = '#4CAF50'} 
+                           onMouseLeave={(e) => e.currentTarget.style.color = '#888'}>
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                      </svg>
+                    </span>
+
+                    {/* 🗑️ 삭제 아이콘 */}
+                    <span 
+                      onClick={(e) => handleDeleteSession(e, chat.session_id)} 
+                      style={{ cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                      title="대화 삭제"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" 
+                           style={{ transition: 'color 0.2s' }} 
+                           onMouseEnter={(e) => e.currentTarget.style.color = '#E53935'} 
+                           onMouseLeave={(e) => e.currentTarget.style.color = '#888'}>
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                      </svg>
+                    </span>
+                    
                   </div>
                 </>
               )}
@@ -207,17 +296,16 @@ const ChatPage = () => {
         </div>
         <div style={{ padding: '20px' }}>
           <button onClick={() => navigate('/dashboard')} style={{ width: '100%', padding: '14px', backgroundColor: 'white', color: '#2E7D32', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer', fontSize: '15px' }}>
-            ⬅️ 대시보드로 나가기
+            ⬅ 대시보드로 나가기
           </button>
         </div>
       </aside>
 
-      {/* 2. 채팅 영역 (변경 없음) */}
       <main style={chatAreaStyle}>
         <header style={{ height: '70px', backgroundColor: 'white', borderBottom: '1px solid #e0e0e0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 30px', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}>
           <h2 style={{ margin: 0, fontSize: '20px', color: '#333' }}>{chatHistory.find(c => c.session_id === activeSessionId)?.title || "Qureka AI 파트너"}</h2>
-          <button onClick={handleReportClick} style={{ padding: '10px 20px', backgroundColor: '#e8f5e9', color: '#2E7D32', border: '1px solid #4CAF50', borderRadius: '20px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', fontSize: '15px', transition: 'all 0.2s', boxShadow: '0 2px 5px rgba(0,0,0,0.05)' }}>
-            📊 학습 리포트 생성
+          <button onClick={handleReportClick} disabled={isReportLoading} style={{ padding: '10px 20px', backgroundColor: isReportLoading ? '#eee' : '#e8f5e9', color: isReportLoading ? '#aaa' : '#2E7D32', border: `1px solid ${isReportLoading ? '#ccc' : '#4CAF50'}`, borderRadius: '20px', fontWeight: 'bold', cursor: isReportLoading ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', fontSize: '15px', transition: 'all 0.2s', boxShadow: '0 2px 5px rgba(0,0,0,0.05)' }}>
+            {isReportLoading ? '⏳ 리포트 생성 중...' : '📊 학습 리포트 생성'}
           </button>
         </header>
 
@@ -242,12 +330,11 @@ const ChatPage = () => {
         </div>
       </main>
 
-      {/* 3. 🌟 리포트 모달 (업그레이드 완료!) */}
+      {/* 🌟 6. 모달창 데이터 연동! */}
       {isReportModalOpen && (
         <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0, 0, 0, 0.5)', zIndex: 999, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
           <div style={{ width: '85%', maxWidth: '1000px', height: '85vh', backgroundColor: 'white', borderRadius: '20px', display: 'flex', flexDirection: 'column', boxShadow: '0 10px 40px rgba(0,0,0,0.3)', overflow: 'hidden' }}>
             
-            {/* 모달 헤더 */}
             <div style={{ padding: '20px 30px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f0f9f0' }}>
               <h2 style={{ margin: 0, color: '#2E7D32' }}>📊 Qureka 소크라테스 학습 리포트</h2>
               <button onClick={() => setIsReportModalOpen(false)} style={{ border: 'none', background: 'none', fontSize: '24px', cursor: 'pointer', color: '#888' }}>✖</button>
@@ -258,57 +345,25 @@ const ChatPage = () => {
               <section>
                 <h3 style={{ borderBottom: '2px solid #4CAF50', paddingBottom: '10px', color: '#333' }}>🌳 1. 학습 개념 마인드맵</h3>
                 <div style={{ border: '1px solid #eee', borderRadius: '15px', overflow: 'hidden', marginTop: '15px' }}>
-                  <ReportChart /> 
+                  {/* 백엔드에서 받은 tree 데이터를 ReportChart에 전달! */}
+                  <ReportChart data={reportData?.tree} /> 
                 </div>
               </section>
 
-              {/* 🌟 2. 진짜 데이터 기반 '선형 타임라인' 디자인 적용 */}
               <section>
-                <h3 style={{ borderBottom: '2px solid #4CAF50', paddingBottom: '10px', color: '#333', marginBottom: '30px' }}>⏳ 2. 학습 흐름도 (Timeline)</h3>
-                
-                {/* 타임라인 컨테이너 */}
+                <h3 style={{ borderBottom: '2px solid #4CAF50', paddingBottom: '10px', color: '#333', marginBottom: '30px' }}>⏳ 2. 학습 요약 흐름도 (Timeline)</h3>
                 <div style={{ position: 'relative', padding: '20px 0' }}>
-                  
-                  {/* 중앙 관통 수직선 */}
                   <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '4px', backgroundColor: '#E8F5E9', transform: 'translateX(-50%)' }}></div>
                   
-                  {/* messages 배열(진짜 대화)을 돌면서 타임라인 노드 생성 */}
-                  {messages.map((msg, index) => {
-                    const isUser = msg.sender === 'user';
+                  {/* messages.map 대신 백엔드에서 요약해서 준 reportData.timeline 사용! */}
+                  {reportData?.timeline?.map((msg, index) => {
+                    const isUser = msg.role === 'user';
                     return (
-                      <div key={index} style={{
-                        display: 'flex',
-                        justifyContent: isUser ? 'flex-start' : 'flex-end', // 유저는 왼쪽, AI는 오른쪽 배치
-                        alignItems: 'center',
-                        width: '100%',
-                        marginBottom: '40px',
-                        position: 'relative'
-                      }}>
-                        
-                        {/* 중앙 동그라미 노드 (점) */}
-                        <div style={{
-                          position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
-                          width: '24px', height: '24px', borderRadius: '50%',
-                          backgroundColor: isUser ? '#4CAF50' : '#FF9800', // 유저는 초록, AI는 주황
-                          border: '4px solid white', boxShadow: '0 0 0 2px #ddd', zIndex: 2
-                        }}></div>
-
-                        {/* 내용 카드 (절반 너비) */}
-                        <div style={{
-                          width: '45%', // 중앙선을 넘지 않게 45%만 차지
-                          backgroundColor: isUser ? '#f9f9f9' : '#fff8e1',
-                          padding: '20px',
-                          borderRadius: '12px',
-                          borderTop: `5px solid ${isUser ? '#4CAF50' : '#FF9800'}`, // 카드 윗부분 포인트 컬러
-                          boxShadow: '0 4px 15px rgba(0,0,0,0.05)',
-                          textAlign: isUser ? 'right' : 'left' // 글자 정렬도 양옆으로 갈라지게!
-                        }}>
-                          <span style={{ 
-                            fontSize: '13px', fontWeight: 'bold', color: isUser ? '#2E7D32' : '#E65100', 
-                            marginBottom: '10px', display: 'inline-block', backgroundColor: 'white', 
-                            padding: '4px 10px', borderRadius: '15px', border: `1px solid ${isUser ? '#C8E6C9' : '#FFE0B2'}` 
-                          }}>
-                            {isUser ? '👤 나의 질문/답변' : '🦉 소크라테스 AI'}
+                      <div key={index} style={{ display: 'flex', justifyContent: isUser ? 'flex-start' : 'flex-end', alignItems: 'center', width: '100%', marginBottom: '40px', position: 'relative' }}>
+                        <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: '24px', height: '24px', borderRadius: '50%', backgroundColor: isUser ? '#4CAF50' : '#FF9800', border: '4px solid white', boxShadow: '0 0 0 2px #ddd', zIndex: 2 }}></div>
+                        <div style={{ width: '45%', backgroundColor: isUser ? '#f9f9f9' : '#fff8e1', padding: '20px', borderRadius: '12px', borderTop: `5px solid ${isUser ? '#4CAF50' : '#FF9800'}`, boxShadow: '0 4px 15px rgba(0,0,0,0.05)', textAlign: isUser ? 'right' : 'left' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 'bold', color: isUser ? '#2E7D32' : '#E65100', marginBottom: '10px', display: 'inline-block', backgroundColor: 'white', padding: '4px 10px', borderRadius: '15px', border: `1px solid ${isUser ? '#C8E6C9' : '#FFE0B2'}` }}>
+                            {msg.type || (isUser ? '나의 질문' : 'AI 답변')} {/* 백엔드에서 type을 내려주면 사용 */}
                           </span>
                           <div style={{ color: '#444', lineHeight: '1.6', fontSize: '15px', wordBreak: 'keep-all' }}>
                             {msg.text}
@@ -319,6 +374,7 @@ const ChatPage = () => {
                   })}
                 </div>
               </section>
+
             </div>
           </div>
         </div>
