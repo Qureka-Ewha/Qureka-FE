@@ -10,10 +10,14 @@ const Dashboard = () => {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false); 
 
-  // 🌟 [추가됨] 대시보드에서도 내 대화방 목록을 보여주기 위한 상태
+  // 대시보드 데이터 상태
   const [recentSessions, setRecentSessions] = useState([]);
 
-  // 🌟 [추가됨] 대시보드 켜질 때 대화방 목록 불러오기
+  // 🌟 프로필 관련 상태 (메뉴 열림/닫힘 및 사용자 이름)
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [userName, setUserName] = useState("학습자"); // 기본값 설정
+
+  // 초기 데이터 불러오기 (토큰에서 이름 꺼내기 + 세션 목록 가져오기)
   useEffect(() => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
@@ -22,6 +26,20 @@ const Dashboard = () => {
       return;
     }
 
+    // 🌟 토큰을 분해해서 이름 꺼내기 로직
+    try {
+      const decoded = jwtDecode(token);
+      // 백엔드에서 토큰에 넣어준 이름 필드(name 또는 username 등)를 사용합니다.
+      if (decoded.name) {
+        setUserName(decoded.name);
+      } else if (decoded.username) {
+        setUserName(decoded.username);
+      }
+    } catch (error) {
+      console.error("토큰 해독 에러:", error);
+    }
+
+    // 세션 목록 가져오기
     const fetchSessions = async () => {
       try {
         const res = await fetch('http://127.0.0.1:8000/chat/sessions', {
@@ -29,16 +47,17 @@ const Dashboard = () => {
         });
         if (res.ok) {
           const data = await res.json();
-          setRecentSessions(data); // 백엔드에서 받은 방 목록 저장!
+          setRecentSessions(data); 
         }
       } catch (error) {
         console.error("세션 목록 불러오기 에러:", error);
       }
     };
+    
     fetchSessions();
   }, [navigate]);
 
-  // --- 드래그 앤 드롭 업로드 함수들 (기존 유지) ---
+  // --- 드래그 앤 드롭 업로드 함수들 ---
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files[0]) setSelectedFile(e.target.files[0]);
   };
@@ -111,27 +130,77 @@ const Dashboard = () => {
 
   return (
     <div style={containerStyle}>
+      {/* 사이드바 */}
       <aside style={sidebarStyle}>
         <h1 style={{ fontSize: '26px', marginBottom: '40px', letterSpacing: '1px' }}>Qureka</h1>
         <nav style={{ flex: 1 }}>
           <div style={{ padding: '12px', backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: '8px', marginBottom: '10px', cursor: 'pointer', fontWeight: 'bold' }}>🏠 대시보드 홈</div>
           <div onClick={() => navigate('/chat')} style={{ padding: '12px', opacity: 0.8, cursor: 'pointer', transition: '0.2s' }} onMouseEnter={(e) => e.target.style.opacity = 1} onMouseLeave={(e) => e.target.style.opacity = 0.8}>📂 내 강의 노트</div>
-          <div style={{ padding: '12px', opacity: 0.8, cursor: 'pointer' }}>⚙️ 설정</div>
+          <div style={{ padding: '12px', opacity: 0.8, cursor: 'pointer' }}>⚙️ 시스템 설정</div>
         </nav>
-        <button onClick={handleLogout} style={{ padding: '12px', backgroundColor: 'white', color: '#4CAF50', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.1)' }}>
-          로그아웃
-        </button>
       </aside>
 
+      {/* 메인 영역 */}
       <div style={mainAreaStyle}>
+        
+        {/* 헤더 영역 (프로필 드롭다운 적용) */}
         <header style={{ height: '70px', backgroundColor: 'white', display: 'flex', alignItems: 'center', padding: '0 40px', justifyContent: 'space-between', borderBottom: '1px solid #eee' }}>
           <h2 style={{ fontSize: '20px', margin: 0, color: '#333' }}>학습 센터</h2>
-          <div style={{ fontWeight: 'bold', color: '#2E7D32', backgroundColor: '#E8F5E9', padding: '8px 16px', borderRadius: '20px' }}>새로운 배움을 시작해볼까요? 🚀</div>
+          
+          {/* 프로필 토글 버튼 & 메뉴 */}
+          <div style={{ position: 'relative' }}>
+            <button 
+              onClick={() => setIsProfileOpen(!isProfileOpen)}
+              style={{ 
+                display: 'flex', alignItems: 'center', gap: '10px', background: 'none', border: 'none', 
+                cursor: 'pointer', padding: '6px 12px', borderRadius: '30px', transition: 'background-color 0.2s',
+                backgroundColor: isProfileOpen ? '#f0f9f0' : 'transparent'
+              }}
+              onMouseEnter={(e) => !isProfileOpen && (e.currentTarget.style.backgroundColor = '#f9f9f9')}
+              onMouseLeave={(e) => !isProfileOpen && (e.currentTarget.style.backgroundColor = 'transparent')}
+            >
+              {/* 🌟 동그라미 안에 이름의 첫 글자를 띄웁니다 (예: '김' 또는 'J') */}
+              <div style={{ width: '36px', height: '36px', borderRadius: '50%', backgroundColor: '#4CAF50', color: 'white', display: 'flex', justifyContent: 'center', alignItems: 'center', fontWeight: 'bold', fontSize: '16px', boxShadow: '0 2px 5px rgba(0,0,0,0.1)' }}>
+                {userName.charAt(0).toUpperCase()} 
+              </div>
+              
+              {/* 🌟 진짜 이름을 띄웁니다 */}
+              <span style={{ fontWeight: 'bold', color: '#333', fontSize: '15px' }}>
+                {userName}님 <span style={{ fontSize: '12px', color: '#888' }}>{isProfileOpen ? '▲' : '▼'}</span>
+              </span>
+            </button>
+
+            {/* 드롭다운 메뉴 */}
+            {isProfileOpen && (
+              <div style={{ 
+                position: 'absolute', top: '55px', right: '0', backgroundColor: 'white', 
+                boxShadow: '0 8px 24px rgba(0,0,0,0.12)', borderRadius: '12px', overflow: 'hidden', 
+                width: '180px', zIndex: 100, border: '1px solid #eee', animation: 'fadeIn 0.2s ease'
+              }}>
+                <div 
+                  onClick={() => { alert('개인 정보 수정 페이지 준비 중입니다! 🛠️'); setIsProfileOpen(false); }}
+                  style={{ padding: '16px 20px', cursor: 'pointer', fontSize: '14px', color: '#333', transition: '0.2s', borderBottom: '1px solid #f5f5f5', display: 'flex', gap: '10px', alignItems: 'center' }}
+                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f9f9f9'}
+                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
+                >
+                  <span>👤</span> 개인 정보 수정
+                </div>
+                <div 
+                  onClick={handleLogout}
+                  style={{ padding: '16px 20px', cursor: 'pointer', fontSize: '14px', color: '#E53935', transition: '0.2s', display: 'flex', gap: '10px', alignItems: 'center' }}
+                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#fff0f0'}
+                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
+                >
+                  <span>🚪</span> 로그아웃
+                </div>
+              </div>
+            )}
+          </div>
         </header>
 
+        {/* 대시보드 콘텐츠 영역 */}
         <div style={contentWrapperStyle}>
           
-          {/* 🌟 1. 파일 업로드 섹션 (맨 위로 이동!) */}
           <section>
             <h2 style={{ fontSize: '22px', color: '#333', marginBottom: '15px' }}>📄 새 학습 자료 업로드</h2>
             <div 
@@ -159,11 +228,9 @@ const Dashboard = () => {
             </div>
           </section>
 
-          {/* 🌟 2. 내 학습 방 바로가기 (사각형 카드 배열) */}
           <section>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h2 style={{ fontSize: '22px', color: '#333', margin: 0 }}>📚 진행 중인 학습</h2>
-              {/* 폴더 추가 버튼 (내일 백엔드 개발 후 기능 연결 예정!) */}
               <button style={{ padding: '8px 16px', backgroundColor: 'white', border: '1px solid #4CAF50', color: '#2E7D32', borderRadius: '20px', cursor: 'pointer', fontWeight: 'bold' }}>
                 + 새 폴더 생성
               </button>
@@ -174,12 +241,10 @@ const Dashboard = () => {
                 아직 생성된 학습 방이 없습니다. 위에서 파일을 업로드하고 첫 학습을 시작해보세요!
               </div>
             ) : (
-              // 🌟 CSS Grid를 사용해서 카드들을 예쁘게 나열합니다!
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '20px' }}>
                 {recentSessions.map(session => (
                   <div 
                     key={session.session_id} 
-                    // 카드를 클릭하면 채팅방으로 바로 슝! 넘어갑니다.
                     onClick={() => navigate('/chat', { state: { sessionId: session.session_id } })}
                     style={{ 
                       backgroundColor: 'white', padding: '25px', borderRadius: '16px', cursor: 'pointer',
