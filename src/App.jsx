@@ -3,6 +3,7 @@ import SignupPage from './pages/SignupPage';
 import LoginPage from './pages/LoginPage';
 import Dashboard from './pages/Dashboard';
 import ChatPage from './pages/ChatPage';
+import MyPage from './pages/MyPage';
 
 function App() {
   return (
@@ -22,6 +23,9 @@ function App() {
         
         {/* 채팅화면 */}
         <Route path="/chat" element={<ChatPage />} />
+
+        {/* 마이페이지 */}
+        <Route path="/mypage" element={<MyPage />} />
       </Routes>
     </BrowserRouter>
   );

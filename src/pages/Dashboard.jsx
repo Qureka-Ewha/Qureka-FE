@@ -178,12 +178,12 @@ const Dashboard = () => {
                 width: '180px', zIndex: 100, border: '1px solid #eee', animation: 'fadeIn 0.2s ease'
               }}>
                 <div 
-                  onClick={() => { alert('개인 정보 수정 페이지 준비 중입니다! 🛠️'); setIsProfileOpen(false); }}
+                  onClick={() => navigate('/mypage')}
                   style={{ padding: '16px 20px', cursor: 'pointer', fontSize: '14px', color: '#333', transition: '0.2s', borderBottom: '1px solid #f5f5f5', display: 'flex', gap: '10px', alignItems: 'center' }}
                   onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f9f9f9'}
                   onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
                 >
-                  <span>👤</span> 개인 정보 수정
+                  <span>👤</span> 마이페이지
                 </div>
                 <div 
                   onClick={handleLogout}
