@@ -208,7 +208,7 @@ const Dashboard = () => {
               style={{ ...sectionCardStyle, border: isDragging ? '3px dashed #2E7D32' : '2px dashed #4CAF50', backgroundColor: isDragging ? '#e8f5e9' : '#f0f9f0', textAlign: 'center', padding: '60px 40px' }}
             >
               <h3 style={{ fontSize: '24px', marginBottom: '15px', color: isDragging ? '#2E7D32' : '#333' }}>
-                {isDragging ? '파일을 여기에 놓아주세요! 📥' : '강의자료(PDF, 음성)를 드래그 앤 드롭 하세요'}
+                {isDragging ? '파일을 여기에 놓아주세요! 📥' : '강의자료(PDF, 음성)파일을 여기에 드롭하세요.'}
               </h3>
               <p style={{ color: '#666', marginBottom: '30px' }}>파일을 끌어다 놓거나 아래 버튼을 눌러 탐색기를 열어주세요. (최대 50MB)</p>
 

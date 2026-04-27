@@ -74,7 +74,7 @@ const LoginPage = () => {
         color: 'white', display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '80px', boxSizing: 'border-box'
       }}>
         <h1 style={{ fontSize: '4rem', marginBottom: '20px', fontWeight: 'bold' }}>Qureka</h1>
-        <p style={{ fontSize: '1.5rem', lineHeight: '1.6', opacity: 0.9 }}>
+        <p style={{ fontSize: '1.3rem', lineHeight: '1.6', opacity: 0.9 }}>
           질문의 힘으로 깨어나는 학습의 즐거움.<br />
           소크라테스식 AI와 함께 당신의 잠재력을 깨워보세요.
         </p>

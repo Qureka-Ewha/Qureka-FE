@@ -238,7 +238,7 @@ const ChatPage = () => {
     <div style={containerStyle}>
       <aside style={sidebarStyle}>
         <div style={{ padding: '30px 20px', borderBottom: '1px solid rgba(255,255,255,0.2)' }}>
-          <h2 style={{ margin: 0, fontSize: '22px' }}>이전 대화 목록</h2>
+          <h2 style={{ margin: 0, fontSize: '22px' }}>대화 목록</h2>
         </div>
         <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
           {chatHistory.map((chat) => (
