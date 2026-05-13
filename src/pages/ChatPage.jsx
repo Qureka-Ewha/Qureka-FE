@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import ReportChart from '../components/ReportChart'; 
+import logo from '../assets/logo.png';
 
 const ChatPage = () => {
   const navigate = useNavigate();
@@ -13,6 +14,7 @@ const ChatPage = () => {
   
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const inputRef = useRef(null);
   
   const [editingSessionId, setEditingSessionId] = useState(null); 
   const [editTitle, setEditTitle] = useState(''); 
@@ -230,15 +232,59 @@ const ChatPage = () => {
     }
   };
 
+  const adjustTextareaHeight = () => {
+    const el = inputRef.current;
+    if (!el) return;
+  
+    // 1. 높이를 일단 초기화 (이 과정이 있어야 줄어들 때도 제대로 반영됩니다)
+    el.style.height = 'auto';
+  
+    // 2. 최대 높이 설정 (예: 5줄 정도 높이인 120px)
+    const maxHeight = 120;
+  
+    // 3. 내용물 높이에 따라 동작 다르게 하기
+    if (el.scrollHeight <= maxHeight) {
+      el.style.height = `${el.scrollHeight}px`;
+      el.style.overflowY = 'hidden'; // 내용이 덜 찼을 땐 스크롤바를 아예 숨겨버림!
+    } else {
+      el.style.height = `${maxHeight}px`;
+      el.style.overflowY = 'auto';   // 최대 높이를 넘어가면 그때 스크롤바 등장!
+    }
+  };
+
   const containerStyle = { display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden', fontFamily: 'sans-serif', position: 'relative' };
   const sidebarStyle = { width: '280px', minWidth: '280px', backgroundColor: '#4CAF50', backgroundImage: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', color: 'white', display: 'flex', flexDirection: 'column' };
   const chatAreaStyle = { flex: 1, display: 'flex', flexDirection: 'column', backgroundColor: '#f4f5f7' };
 
   return (
     <div style={containerStyle}>
+    <style>{`
+        /* 텍스트 영역 맞춤형 스크롤바 디자인 */
+        textarea::-webkit-scrollbar {
+          width: 6px;
+        }
+        textarea::-webkit-scrollbar-thumb {
+          background-color: rgba(0, 0, 0, 0.2); 
+          border-radius: 10px; 
+        }
+        textarea::-webkit-scrollbar-track {
+          background: transparent; 
+        }
+      `}</style>
       <aside style={sidebarStyle}>
         <div style={{ padding: '30px 20px', borderBottom: '1px solid rgba(255,255,255,0.2)' }}>
-          <h2 style={{ margin: 0, fontSize: '22px' }}>대화 목록</h2>
+          <img
+            src={logo}
+            alt="Qureka"
+            style={{
+              height: '56px',
+              width: 'auto',
+              maxWidth: '100%',
+              margin: '0 auto',
+              objectFit: 'contain',
+              display: 'block',
+            }}
+          />
         </div>
         <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
           {chatHistory.map((chat) => (
@@ -324,7 +370,36 @@ const ChatPage = () => {
 
         <div style={{ padding: '20px 40px', backgroundColor: 'white', borderTop: '1px solid #e0e0e0' }}>
           <form onSubmit={handleSendMessage} style={{ display: 'flex', maxWidth: '900px', margin: '0 auto' }}>
-            <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="문서 내용에 대해 자유롭게 질문해보세요!" disabled={isLoading} style={{ flex: 1, padding: '18px 24px', border: '1px solid #ddd', borderRadius: '15px', marginRight: '15px', fontSize: '16px', outline: 'none', backgroundColor: '#f9f9f9' }} />
+            <textarea
+              ref={inputRef}
+              value={input}
+              rows={1}
+              placeholder="소크라테스식 질문에 자유롭게 답변해보세요!"
+              disabled={isLoading}
+              onChange={(e) => setInput(e.target.value)}
+              onInput={adjustTextareaHeight}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSendMessage(e);
+                }
+              }}
+              style={{
+                flex: 1,
+                padding: '18px 24px',
+                border: '1px solid #ddd',
+                borderRadius: '15px',
+                marginRight: '15px',
+                fontSize: '16px',
+                fontFamily: 'inherit',
+                outline: 'none',
+                backgroundColor: '#f9f9f9',
+                resize: 'none',
+                overflowY: 'auto',
+                maxHeight: '200px',
+                lineHeight: '1.4',
+              }}
+            />
             <button type="submit" disabled={isLoading} style={{ padding: '18px 40px', backgroundColor: isLoading ? '#ccc' : '#4CAF50', color: 'white', border: 'none', borderRadius: '15px', cursor: isLoading ? 'not-allowed' : 'pointer', fontWeight: 'bold', fontSize: '17px', transition: '0.2s' }}>전송</button>
           </form>
         </div>

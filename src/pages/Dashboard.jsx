@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { jwtDecode } from "jwt-decode";
+import logo from '../assets/logo.png';
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -9,6 +10,9 @@ const Dashboard = () => {
   const [selectedFile, setSelectedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false); 
+  const [isPollingExtraction, setIsPollingExtraction] = useState(false);
+  const [extractedText, setExtractedText] = useState("");
+  const [uploadedFileId, setUploadedFileId] = useState(null);
 
   // 대시보드 데이터 상태
   const [recentSessions, setRecentSessions] = useState([]);
@@ -69,17 +73,55 @@ const Dashboard = () => {
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) setSelectedFile(e.dataTransfer.files[0]);
   };
 
+  // 파일 업로드 후 텍스트 추출 상태를 주기적으로 확인하는 폴링 함수
+  const startExtractionPolling = async (fileId, token) => {
+    setIsPollingExtraction(true);
+    setExtractedText("");
+
+    const poll = async () => {
+      try {
+        // BE 스펙: GET /files/upload/{file_id}/extraction
+        // 응답: { file_id, pending, failure, extracted_text }
+        const res = await fetch(`http://127.0.0.1:8000/files/upload/${fileId}/extraction`, {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+          },
+        });
+
+        if (!res.ok) {
+          throw new Error("텍스트 추출 상태 조회 실패");
+        }
+
+        const data = await res.json();
+
+        if (!data.pending) {
+          setIsPollingExtraction(false);
+          setExtractedText(data.extracted_text || "");
+        } else {
+          // 2.5초 후 다시 조회
+          setTimeout(poll, 2500);
+        }
+      } catch (error) {
+        console.error("텍스트 추출 폴링 에러:", error);
+        setIsPollingExtraction(false);
+        alert("텍스트 분석 상태를 확인하는 중 오류가 발생했습니다.");
+      }
+    };
+
+    poll();
+  };
+
   const handleUpload = async () => {
     if (!selectedFile) return alert("파일을 먼저 선택해주세요!");
     const lectureTitle = prompt("이 파일의 강의 제목을 입력해주세요:", "나의 첫번째 강의");
     if (!lectureTitle) return;
 
     const token = localStorage.getItem('accessToken');
-    let realUserId;
-    try {
-      realUserId = jwtDecode(token).user_id; 
-    } catch {
-      return alert("로그인 정보가 유효하지 않습니다.");
+    if (!token) {
+      alert("로그인이 필요합니다.");
+      navigate('/login');
+      return;
     }
 
     setIsUploading(true);
@@ -87,31 +129,68 @@ const Dashboard = () => {
       const formData = new FormData();
       formData.append('file', selectedFile);
       formData.append('lecture_title', lectureTitle);
-      formData.append('user_id', realUserId); 
 
       const uploadRes = await fetch('http://127.0.0.1:8000/files/upload', {
-        method: 'POST', body: formData,
+        method: 'POST',
+        body: formData,
+        headers: {
+          'Authorization': `Bearer ${token}`,
+        },
       });
 
       if (!uploadRes.ok) throw new Error("업로드 실패");
       const uploadData = await uploadRes.json();
       const fileId = uploadData.file_id;
+      setUploadedFileId(fileId);
 
-      alert("업로드 완료! AI가 문서를 읽고 첫 질문을 준비 중입니다...");
-      
-      const confirmRes = await fetch(`http://127.0.0.1:8000/files/confirm/${fileId}`, { method: 'POST' });
-      if (!confirmRes.ok) throw new Error("확정 실패");
-      const confirmData = await confirmRes.json();
+      alert("업로드 완료! AI가 문서를 분석 중입니다. 잠시만 기다려주세요.");
 
-      navigate('/chat', {
-        state: { sessionId: confirmData.session_id, firstQuestion: confirmData.first_question }
-      });
+      // 업로드 직후 텍스트 추출 상태를 폴링
+      await startExtractionPolling(fileId, token);
 
     } catch (error) {
       console.error("에러 발생:", error);
       alert("서버 통신 중 오류가 발생했습니다.");
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleConfirm = async () => {
+    if (!uploadedFileId) return;
+
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      alert("로그인이 만료되었습니다. 다시 로그인해주세요.");
+      navigate('/login');
+      return;
+    }
+
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/files/confirm/${uploadedFileId}`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+
+      if (res.status === 409) {
+        alert("아직 분석 중입니다. 잠시 후 다시 시도해 주세요.");
+        return;
+      }
+
+      if (!res.ok) {
+        throw new Error("확정 실패");
+      }
+
+      const data = await res.json();
+
+      navigate('/chat', {
+        state: { sessionId: data.session_id, firstQuestion: data.first_question },
+      });
+    } catch (error) {
+      console.error("확정 처리 중 에러:", error);
+      alert("확정 처리 중 오류가 발생했습니다.");
     }
   };
 
@@ -123,7 +202,7 @@ const Dashboard = () => {
   };
 
   const containerStyle = { display: 'flex', minHeight: '100vh', width: '100vw', fontFamily: 'sans-serif', backgroundColor: '#f4f7f6', overflowX: 'hidden' };
-  const sidebarStyle = { width: '260px', minWidth: '260px', backgroundColor: '#4CAF50', color: 'white', padding: '30px', display: 'flex', flexDirection: 'column', backgroundImage: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', boxSizing: 'border-box' };
+  const sidebarStyle = { width: '280px', minWidth: '280px', backgroundColor: '#4CAF50', color: 'white', padding: '30px', display: 'flex', flexDirection: 'column', backgroundImage: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', boxSizing: 'border-box' };
   const mainAreaStyle = { flex: 1, display: 'flex', flexDirection: 'column' };
   const contentWrapperStyle = { padding: '40px', display: 'flex', flexDirection: 'column', gap: '40px', width: '100%', boxSizing: 'border-box', maxWidth: '1200px', margin: '0 auto' };
   const sectionCardStyle = { backgroundColor: 'white', padding: '30px', borderRadius: '16px', boxShadow: '0 4px 15px rgba(0,0,0,0.05)', width: '100%', boxSizing: 'border-box', transition: 'all 0.3s ease' };
@@ -132,7 +211,17 @@ const Dashboard = () => {
     <div style={containerStyle}>
       {/* 사이드바 */}
       <aside style={sidebarStyle}>
-        <h1 style={{ fontSize: '26px', marginBottom: '40px', letterSpacing: '1px' }}>Qureka</h1>
+        <img
+          src={logo}
+          alt="Qureka"
+          style={{
+            height: '56px',
+            width: 'auto',
+            maxWidth: '100%',
+            margin: '0 auto 36px',
+            objectFit: 'contain',
+          }}
+        />
         <nav style={{ flex: 1 }}>
           <div style={{ padding: '12px', backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: '8px', marginBottom: '10px', cursor: 'pointer', fontWeight: 'bold' }}>🏠 대시보드 홈</div>
           <div onClick={() => navigate('/chat')} style={{ padding: '12px', opacity: 0.8, cursor: 'pointer', transition: '0.2s' }} onMouseEnter={(e) => e.target.style.opacity = 1} onMouseLeave={(e) => e.target.style.opacity = 0.8}>📂 내 강의 노트</div>
@@ -220,9 +309,58 @@ const Dashboard = () => {
               {selectedFile && (
                 <div style={{ marginTop: '25px', padding: '15px', backgroundColor: 'white', borderRadius: '10px', display: 'inline-block', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
                   <p style={{ fontWeight: 'bold', color: '#333', margin: '0 0 10px 0' }}>✅ 선택됨: {selectedFile.name}</p>
-                  <button onClick={handleUpload} disabled={isUploading} style={{ padding: '10px 30px', backgroundColor: isUploading ? '#888' : '#333', color: 'white', border: 'none', borderRadius: '20px', cursor: isUploading ? 'not-allowed' : 'pointer', fontWeight: 'bold' }}>
-                    {isUploading ? '분석 중... 잠시만 기다려주세요⏳' : '✨ 분석 및 소크라테스 학습 시작'}
+                  <button
+                    onClick={handleUpload}
+                    disabled={isUploading || isPollingExtraction}
+                    style={{
+                      padding: '10px 30px',
+                      backgroundColor: isUploading || isPollingExtraction ? '#888' : '#333',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '20px',
+                      cursor: isUploading || isPollingExtraction ? 'not-allowed' : 'pointer',
+                      fontWeight: 'bold',
+                      marginRight: '10px',
+                    }}
+                  >
+                    {isUploading
+                      ? '파일 업로드 중...⏳'
+                      : isPollingExtraction
+                        ? 'AI가 문서를 분석 중입니다...⏳'
+                        : '✨ 분석 및 소크라테스 학습 시작'}
                   </button>
+
+                  {isPollingExtraction && (
+                    <span style={{ fontSize: '13px', color: '#666' }}>
+                      텍스트 분석이 완료되면 확정 버튼이 활성화됩니다.
+                    </span>
+                  )}
+
+                  {extractedText && (
+                    <div style={{ marginTop: '15px', textAlign: 'left' }}>
+                      <p style={{ fontSize: '14px', color: '#555', marginBottom: '8px' }}>📖 추출된 텍스트 미리보기 (일부)</p>
+                      <div style={{ maxHeight: '120px', overflowY: 'auto', padding: '10px', borderRadius: '8px', border: '1px solid #eee', backgroundColor: '#fafafa', fontSize: '13px', color: '#444', whiteSpace: 'pre-wrap' }}>
+                        {extractedText.slice(0, 500)}
+                        {extractedText.length > 500 && ' ...'}
+                      </div>
+                      <button
+                        onClick={handleConfirm}
+                        style={{
+                          marginTop: '12px',
+                          padding: '8px 24px',
+                          backgroundColor: '#2E7D32',
+                          color: 'white',
+                          border: 'none',
+                          borderRadius: '18px',
+                          cursor: 'pointer',
+                          fontWeight: 'bold',
+                          fontSize: '14px',
+                        }}
+                      >
+                        ✅ 이 내용으로 학습 시작 (확정)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import logo from '../assets/logo.png';
 
 const inputStyle = {
   width: '100%',
@@ -70,8 +71,19 @@ const SignupPage = () => {
         flex: 1, backgroundColor: '#4CAF50', backgroundImage: 'linear-gradient(135deg, #4CAF50 0%, #2E7D32 100%)',
         color: 'white', display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '80px', boxSizing: 'border-box'
       }}>
-        <h1 style={{ fontSize: '4rem', marginBottom: '20px', fontWeight: 'bold' }}>Qureka</h1>
-        <p style={{ fontSize: '1.5rem', lineHeight: '1.6' }}>새로운 학습의 시작.<br />당신만을 위한 소크라테스 AI 파트너를 만나보세요.</p>
+        <img
+          src={logo}
+          alt="Qureka"
+          style={{
+            height: '96px',
+            width: 'auto',
+            maxWidth: '100%',
+            marginBottom: '24px',
+            objectFit: 'contain',
+            alignSelf: 'flex-start',
+          }}
+        />
+        <p style={{ fontSize: '1.3rem', lineHeight: '1.6' }}>새로운 학습의 시작!<br />당신만을 위한 소크라테스 AI 파트너를 만나보세요.</p>
       </div>
 
       {/* [오른쪽] 회원가입 폼 섹션 */}
