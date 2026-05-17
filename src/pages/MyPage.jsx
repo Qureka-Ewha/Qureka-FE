@@ -36,7 +36,10 @@ const MyPage = () => {
           setEmail(data.email || '');       
           setNickname(data.nickname || ''); 
           setDepartment(data.department || ''); // 🌟 학과 세팅
-          setGrade(data.grade || '');           // 🌟 학년 세팅
+          
+          // 백엔드에서 만약 숫자(Integer)나 다른 형태로 데이터가 온다면 
+          // 안전하게 문자열로 변환하여 저장합니다.
+          setGrade(data.grade ? String(data.grade) : ''); // 🌟 학년 세팅
         }
       } catch (error) {
         console.error("내 정보 불러오기 에러:", error);
@@ -53,6 +56,11 @@ const MyPage = () => {
     // 🚨 프론트엔드 1차 방어: 현재 비밀번호 안 적었으면 막기!
     if (!currentPassword) {
       return alert("안전한 정보 수정을 위해 '현재 비밀번호'를 꼭 입력해주세요!");
+    }
+
+    // 🚨 학년 선택 여부 체크
+    if (!grade) {
+      return alert("학년을 선택해주세요.");
     }
 
     setIsLoading(true);
@@ -116,14 +124,34 @@ const MyPage = () => {
             <input type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} style={inputStyle} />
           </div>
 
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <div style={{ flex: 1 }}>
+          {/* 🌟 gap을 15px로 살짝 넓혀서 요소 간의 숨통을 트여줍니다 */}
+          <div style={{ display: 'flex', gap: '15px' }}>
+            
+            {/* 🌟 학과: flex: 2 로 설정하여 전체 공간의 약 2/3를 차지하게 만듭니다 */}
+            <div style={{ flex: 2 }}>
               <label style={labelStyle}>학과</label>
               <input type="text" value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="예: 컴퓨터공학과" style={inputStyle} />
             </div>
-            <div style={{ width: '100px' }}>
+            
+            {/* 🌟 학년: flex: 1 로 설정하여 나머지 1/3을 넉넉하게 차지하게 만듭니다 */}
+            <div style={{ flex: 1 }}>
               <label style={labelStyle}>학년</label>
-              <input type="text" value={grade} onChange={(e) => setGrade(e.target.value)} placeholder="예: 3" style={inputStyle} />
+              <select 
+                value={grade} 
+                onChange={(e) => setGrade(e.target.value)} 
+                required 
+                style={{ 
+                  ...inputStyle, 
+                  cursor: 'pointer', 
+                  appearance: 'auto' /* 폰트와 패딩은 다시 원래의 inputStyle을 따르도록 원상복구! */
+                }}
+              >
+                <option value="" disabled>학년 선택</option>
+                <option value="1">1학년</option>
+                <option value="2">2학년</option>
+                <option value="3">3학년</option>
+                <option value="4">4학년 이상</option>
+              </select>
             </div>
           </div>
 

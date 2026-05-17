@@ -234,7 +234,7 @@ const Dashboard = () => {
         
         {/* 헤더 영역 (프로필 드롭다운 적용) */}
         <header style={{ height: '70px', backgroundColor: 'white', display: 'flex', alignItems: 'center', padding: '0 40px', justifyContent: 'space-between', borderBottom: '1px solid #eee' }}>
-          <h2 style={{ fontSize: '20px', margin: 0, color: '#333' }}>학습 센터</h2>
+          <h2 style={{ fontSize: '20px', margin: 0, color: '#333' }}>대시보드</h2>
           
           {/* 프로필 토글 버튼 & 메뉴 */}
           <div style={{ position: 'relative' }}>
@@ -300,6 +300,7 @@ const Dashboard = () => {
                 {isDragging ? '파일을 여기에 놓아주세요! 📥' : '강의자료(PDF, 음성)파일을 여기에 드롭하세요.'}
               </h3>
               <p style={{ color: '#666', marginBottom: '30px' }}>파일을 끌어다 놓거나 아래 버튼을 눌러 탐색기를 열어주세요. (최대 50MB)</p>
+              <p style={{ fontSize: '13px', color: '#666', marginTop: '10px', textAlign: 'center' }}>💡 음성 파일을 업로드 할 때, 정확도를 높이기 위해 해당 강의의 pdf 파일 등의 강의자료를 함께 올리는 것이 좋습니다.</p>
 
               <input type="file" id="file-upload" accept=".pdf, .mp3, .wav, .m4a" onChange={handleFileChange} style={{ display: 'none' }} disabled={isUploading} />
               <label htmlFor="file-upload" style={{ padding: '15px 40px', backgroundColor: isUploading ? '#ccc' : '#4CAF50', color: 'white', borderRadius: '30px', fontWeight: 'bold', cursor: isUploading ? 'not-allowed' : 'pointer', display: 'inline-block', transition: '0.2s', boxShadow: '0 4px 10px rgba(76, 175, 80, 0.3)' }}>

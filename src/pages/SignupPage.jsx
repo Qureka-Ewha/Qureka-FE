@@ -35,12 +35,20 @@ const SignupPage = () => {
   const handleSignup = async (e) => {
     e.preventDefault();
     
+    // 학년이 선택되지 않았을 경우(빈 문자열)를 걸러냅니다.
+    if (!grade) {
+      alert("학년을 선택해주세요.");
+      return;
+    }
+
+    // 서버에 보낼 데이터 (grade에는 '1', '2', '3', '4' 같은 숫자 형태의 문자열이 들어갑니다)
     const userData = {
       email: email,
       password: password,
       nickname: nickname,
       department: department,
-      grade: grade
+      // 백엔드에서 숫자형(Integer)을 강제로 요구한다면 Number(grade)로 감싸주시면 됩니다.
+      grade: grade 
     };
 
     try {
@@ -100,7 +108,20 @@ const SignupPage = () => {
               </div>
               <div style={{ flex: 1 }}>
                 <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>학년</label>
-                <input type="text" value={grade} onChange={(e) => setGrade(e.target.value)} required style={inputStyle} placeholder="1" />
+                
+                {/* 🌟 핵심 변경 부분: 드롭다운(Select) UI */}
+                <select 
+                  value={grade} 
+                  onChange={(e) => setGrade(e.target.value)} 
+                  required 
+                  style={{...inputStyle, cursor: 'pointer', appearance: 'auto'}} // 기본 inputStyle에 마우스 커서 등 디테일 추가
+                >
+                  <option value="" disabled>학년 선택</option>
+                  <option value="1">1학년</option>
+                  <option value="2">2학년</option>
+                  <option value="3">3학년</option>
+                  <option value="4">4학년 이상</option>
+                </select>
               </div>
             </div>
 

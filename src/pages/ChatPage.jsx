@@ -3,6 +3,69 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import ReportChart from '../components/ReportChart'; 
 import logo from '../assets/logo.png';
 
+/** Same origin as other ChatPage fetches — used to resolve relative file URLs. */
+const CHAT_API_ORIGIN = 'http://127.0.0.1:8000';
+
+/**
+ * GET /chat/sessions (Qureka Unified Server 0.1.0, verified 2026-05-14):
+ * each item includes session_id, title, lecture_id, created_at only.
+ * File metadata is not present in that response today; when the backend adds it,
+ * expect an optional `files` array on each session (see normalizeSessionFiles).
+ */
+const normalizeSessionFiles = (chat) => {
+  const list = chat?.files;
+  if (!Array.isArray(list) || list.length === 0) return [];
+
+  const resolveUrl = (raw) => {
+    if (!raw || typeof raw !== 'string') return '';
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (raw.startsWith('//')) return `${window.location.protocol}${raw}`;
+    const path = raw.startsWith('/') ? raw : `/${raw}`;
+    return `${CHAT_API_ORIGIN}${path}`;
+  };
+
+  return list
+    .map((f, index) => {
+      const openUrl = resolveUrl(f.url ?? f.file_url ?? f.download_url ?? f.public_url ?? '');
+      const name =
+        f.original_filename ??
+        f.filename ??
+        f.name ??
+        f.title ??
+        `파일 ${index + 1}`;
+      return { key: `${openUrl}|${name}|${index}`, name, openUrl };
+    })
+    .filter((x) => x.openUrl);
+};
+
+const sessionFileListStyle = {
+  margin: '6px 0 0',
+  padding: 0,
+  listStyle: 'none',
+  width: '100%',
+};
+
+const sessionFileItemStyle = {
+  fontSize: '11px',
+  lineHeight: 1.35,
+  color: 'rgba(255,255,255,0.82)',
+  marginTop: '3px',
+  wordBreak: 'break-all',
+};
+
+const sessionFileLinkStyle = {
+  background: 'none',
+  border: 'none',
+  padding: 0,
+  margin: 0,
+  cursor: 'pointer',
+  font: 'inherit',
+  color: 'inherit',
+  textAlign: 'left',
+  textDecoration: 'underline',
+  textUnderlineOffset: '2px',
+};
+
 const ChatPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -287,8 +350,10 @@ const ChatPage = () => {
           />
         </div>
         <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
-          {chatHistory.map((chat) => (
-            <div key={chat.session_id} onClick={() => handleRoomClick(chat.session_id)} style={{ padding: '16px', marginBottom: '12px', borderRadius: '10px', cursor: 'pointer', backgroundColor: activeSessionId === chat.session_id ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.1)', fontWeight: activeSessionId === chat.session_id ? 'bold' : 'normal', boxShadow: activeSessionId === chat.session_id ? '0 2px 5px rgba(0,0,0,0.2)' : 'none', transition: 'background-color 0.2s', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          {chatHistory.map((chat) => {
+            const sessionFiles = normalizeSessionFiles(chat);
+            return (
+            <div key={chat.session_id} onClick={() => handleRoomClick(chat.session_id)} style={{ padding: '16px', marginBottom: '12px', borderRadius: '10px', cursor: 'pointer', backgroundColor: activeSessionId === chat.session_id ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.1)', fontWeight: activeSessionId === chat.session_id ? 'bold' : 'normal', boxShadow: activeSessionId === chat.session_id ? '0 2px 5px rgba(0,0,0,0.2)' : 'none', transition: 'background-color 0.2s', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {editingSessionId === chat.session_id ? (
                 <div style={{ display: 'flex', width: '100%', gap: '5px' }}>
                   <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} onClick={(e) => e.stopPropagation()} autoFocus style={{ flex: 1, padding: '5px', borderRadius: '5px', border: 'none' }} />
@@ -296,13 +361,33 @@ const ChatPage = () => {
                   <button onClick={(e) => { e.stopPropagation(); setEditingSessionId(null); }} style={{ padding: '5px', border: 'none', background: 'none', color: '#fff', cursor: 'pointer' }}>❌</button>
                 </div>
               ) : (
-                <>
-                  <div style={{ flex: 1, overflow: 'hidden' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', width: '100%' }}>
+                  <div style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
                     <div style={{ fontSize: '15px', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>{chat.title}</div>
                     <div style={{ fontSize: '11px', marginTop: '5px', opacity: 0.7 }}>{new Date(chat.created_at).toLocaleDateString()}</div>
+                    {sessionFiles.length > 0 && (
+                      <ul style={sessionFileListStyle}>
+                        {sessionFiles.map((file) => (
+                          <li key={file.key} style={sessionFileItemStyle}>
+                            <button
+                              type="button"
+                              style={sessionFileLinkStyle}
+                              title={file.name}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                window.open(file.openUrl, '_blank', 'noopener,noreferrer');
+                              }}
+                            >
+                              <span aria-hidden="true">📎 </span>
+                              {file.name}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                   {/* 🌟 수정됨: 요란한 이모지 대신 모던한 SVG 라인 아이콘 적용 */}
-                  <div style={{ display: 'flex', gap: '10px', color: '#888' }}>
+                  <div style={{ display: 'flex', gap: '10px', color: '#888', flexShrink: 0 }}>
                     
                     {/* ✏️ 수정 아이콘 */}
                     <span 
@@ -335,10 +420,11 @@ const ChatPage = () => {
                     </span>
                     
                   </div>
-                </>
+                </div>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
         <div style={{ padding: '20px' }}>
           <button onClick={() => navigate('/dashboard')} style={{ width: '100%', padding: '14px', backgroundColor: 'white', color: '#2E7D32', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer', fontSize: '15px' }}>
