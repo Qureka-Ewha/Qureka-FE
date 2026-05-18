@@ -53,7 +53,7 @@ const ReportChart = ({ data }) => {
   if (!data || Object.keys(data).length === 0) {
     return (
       <div style={{ ...containerStyles, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <p style={{ color: '#888', fontSize: '18px' }}>데이터를 불러오는 중입니다... 🌳</p>
+        <p style={{ color: '#888', fontSize: '18px' }}>표시할 마인드맵 데이터가 없습니다. 🌳</p>
       </div>
     );
   }

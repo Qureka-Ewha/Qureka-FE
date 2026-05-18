@@ -7,10 +7,8 @@ import logo from '../assets/logo.png';
 const CHAT_API_ORIGIN = 'http://127.0.0.1:8000';
 
 /**
- * GET /chat/sessions (Qureka Unified Server 0.1.0, verified 2026-05-14):
- * each item includes session_id, title, lecture_id, created_at only.
- * File metadata is not present in that response today; when the backend adds it,
- * expect an optional `files` array on each session (see normalizeSessionFiles).
+ * GET /chat/sessions returns files as:
+ * files: [{ file_id, file_name, file_type, file_url, is_confirmed }]
  */
 const normalizeSessionFiles = (chat) => {
   const list = chat?.files;
@@ -26,13 +24,8 @@ const normalizeSessionFiles = (chat) => {
 
   return list
     .map((f, index) => {
-      const openUrl = resolveUrl(f.url ?? f.file_url ?? f.download_url ?? f.public_url ?? '');
-      const name =
-        f.original_filename ??
-        f.filename ??
-        f.name ??
-        f.title ??
-        `파일 ${index + 1}`;
+      const openUrl = resolveUrl(f.file_url);
+      const name = f.file_name || `파일 ${index + 1}`;
       return { key: `${openUrl}|${name}|${index}`, name, openUrl };
     })
     .filter((x) => x.openUrl);
@@ -64,6 +57,60 @@ const sessionFileLinkStyle = {
   textAlign: 'left',
   textDecoration: 'underline',
   textUnderlineOffset: '2px',
+};
+
+const buildReportTreeData = (tree) => {
+  if (!tree || typeof tree !== 'object' || Object.keys(tree).length === 0) return null;
+  if (tree.name) return tree;
+
+  const toNode = (name, value) => {
+    if (Array.isArray(value)) {
+      return {
+        name,
+        children: value.map((item, index) => {
+          if (typeof item === 'string') return { name: item };
+          if (item && typeof item === 'object') {
+            const entries = Object.entries(item);
+            if (entries.length > 0) {
+              const [childName, childValue] = entries[0];
+              return toNode(childName, childValue);
+            }
+          }
+          return { name: `개념 ${index + 1}` };
+        }),
+      };
+    }
+
+    if (value && typeof value === 'object') {
+      return {
+        name,
+        children: Object.entries(value).map(([childName, childValue]) => toNode(childName, childValue)),
+      };
+    }
+
+    return { name };
+  };
+
+  const roots = Object.entries(tree).map(([name, value]) => toNode(name, value));
+  return roots.length === 1 ? roots[0] : { name: '학습 개념', children: roots };
+};
+
+const getTimelineConfig = (msg) => {
+  const type = msg?.type || '';
+  const typeTextColorByType = {
+    confusion: '#D32F2F',
+    understanding: '#1976D2',
+  };
+
+  return {
+    isLeft: msg?.role !== 'user',
+    accent: '#4CAF50',
+    badgeBg: '#E8F5E9',
+    border: '#81C784',
+    cardBg: '#F8FFF8',
+    label: type || (msg?.role === 'user' ? 'user' : 'ai'),
+    typeTextColor: typeTextColorByType[type] || '#2E7D32',
+  };
 };
 
 const ChatPage = () => {
@@ -127,7 +174,8 @@ const ChatPage = () => {
         });
         if (res.ok) {
           const data = await res.json();
-          const formattedMessages = data.map(m => ({
+          const historyMessages = Array.isArray(data) ? data : (data.messages || []);
+          const formattedMessages = historyMessages.map(m => ({
             sender: m.role === 'assistant' ? 'ai' : 'user',
             text: m.content
           }));
@@ -163,31 +211,19 @@ const ChatPage = () => {
 
       if (res.ok) {
         const data = await res.json();
-
-        // 🌟🌟🌟 [데이터 변환 마법] 백엔드 딕셔너리를 프론트엔드 트리로 바꿉니다! 🌟🌟🌟
-        let formattedTree = null;
-        
-        // 백엔드가 준 tree 데이터가 텅 비어있지 않다면 변환 시작!
-        if (data.tree && Object.keys(data.tree).length > 0) {
-          const rootName = Object.keys(data.tree)[0]; // 제일 첫 번째 키값 (예: "운영체제")
-          const childrenArray = data.tree[rootName];  // 그 안에 든 배열 (예: ["프로세스", "스레드"])
-
-          // react-d3-tree가 좋아하는 { name: ..., children: [...] } 모양으로 재포장!
-          formattedTree = {
-            name: rootName,
-            children: childrenArray.map(childName => ({ name: childName })) 
-          };
-        }
+        const formattedTree = buildReportTreeData(data.tree);
 
         // 변환이 끝난 예쁜 트리를 기존 data에 덮어씌워서 저장합니다.
         setReportData({
           ...data,
-          tree: formattedTree 
+          tree: formattedTree,
+          timeline: Array.isArray(data.timeline) ? data.timeline : [],
         }); 
         
         setIsReportModalOpen(true); // 모달창 짠!
       } else {
-        alert("리포트를 생성하는데 실패했습니다.");
+        const err = await res.json().catch(() => null);
+        alert(err?.detail || "리포트를 생성하는데 실패했습니다.");
       }
     } catch (error) {
       console.error("리포트 에러:", error);
@@ -518,14 +554,23 @@ const ChatPage = () => {
                   
                   {/* messages.map 대신 백엔드에서 요약해서 준 reportData.timeline 사용! */}
                   {reportData?.timeline?.map((msg, index) => {
-                    const isUser = msg.role === 'user';
+                    const timelineConfig = getTimelineConfig(msg);
+                    const shouldShowLearningState = msg.role === 'user' && msg.type;
                     return (
-                      <div key={index} style={{ display: 'flex', justifyContent: isUser ? 'flex-start' : 'flex-end', alignItems: 'center', width: '100%', marginBottom: '40px', position: 'relative' }}>
-                        <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: '24px', height: '24px', borderRadius: '50%', backgroundColor: isUser ? '#4CAF50' : '#FF9800', border: '4px solid white', boxShadow: '0 0 0 2px #ddd', zIndex: 2 }}></div>
-                        <div style={{ width: '45%', backgroundColor: isUser ? '#f9f9f9' : '#fff8e1', padding: '20px', borderRadius: '12px', borderTop: `5px solid ${isUser ? '#4CAF50' : '#FF9800'}`, boxShadow: '0 4px 15px rgba(0,0,0,0.05)', textAlign: isUser ? 'right' : 'left' }}>
-                          <span style={{ fontSize: '13px', fontWeight: 'bold', color: isUser ? '#2E7D32' : '#E65100', marginBottom: '10px', display: 'inline-block', backgroundColor: 'white', padding: '4px 10px', borderRadius: '15px', border: `1px solid ${isUser ? '#C8E6C9' : '#FFE0B2'}` }}>
-                            {msg.type || (isUser ? '나의 질문' : 'AI 답변')} {/* 백엔드에서 type을 내려주면 사용 */}
-                          </span>
+                      <div key={index} style={{ display: 'flex', justifyContent: timelineConfig.isLeft ? 'flex-start' : 'flex-end', alignItems: 'center', width: '100%', marginBottom: '40px', position: 'relative', minHeight: '120px' }}>
+                        <div style={{ position: 'absolute', top: '50%', left: timelineConfig.isLeft ? '45%' : '50%', width: '5%', height: '2px', backgroundColor: timelineConfig.border, transform: 'translateY(-50%)', zIndex: 1 }}></div>
+                        <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: '24px', height: '24px', borderRadius: '50%', backgroundColor: timelineConfig.accent, border: '4px solid white', boxShadow: `0 0 0 3px ${timelineConfig.border}`, zIndex: 2 }}></div>
+                        <div style={{ width: '45%', backgroundColor: timelineConfig.cardBg, padding: '20px', borderRadius: '14px', border: `1px solid ${timelineConfig.border}`, borderTop: `5px solid ${timelineConfig.accent}`, boxShadow: '0 4px 15px rgba(0,0,0,0.06)', textAlign: 'left' }}>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#2E7D32', display: 'inline-block', backgroundColor: timelineConfig.badgeBg, padding: '4px 10px', borderRadius: '15px', border: `1px solid ${timelineConfig.border}` }}>
+                              {msg.role === 'user' ? '사용자' : 'Qureka AI'}
+                            </span>
+                            {shouldShowLearningState && (
+                              <span style={{ fontSize: '13px', fontWeight: 'bold', color: timelineConfig.typeTextColor }}>
+                                {msg.type}
+                              </span>
+                            )}
+                          </div>
                           <div style={{ color: '#444', lineHeight: '1.6', fontSize: '15px', wordBreak: 'keep-all' }}>
                             {msg.text}
                           </div>

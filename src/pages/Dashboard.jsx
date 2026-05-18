@@ -7,12 +7,15 @@ const Dashboard = () => {
   const navigate = useNavigate();
   
   // 업로드 관련 상태
-  const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedFiles, setSelectedFiles] = useState([]);
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false); 
   const [isPollingExtraction, setIsPollingExtraction] = useState(false);
   const [extractedText, setExtractedText] = useState("");
-  const [uploadedFileId, setUploadedFileId] = useState(null);
+  const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [uploadedReviewFiles, setUploadedReviewFiles] = useState([]);
+  const [reviewFileIndex, setReviewFileIndex] = useState(0);
 
   // 대시보드 데이터 상태
   const [recentSessions, setRecentSessions] = useState([]);
@@ -63,41 +66,86 @@ const Dashboard = () => {
 
   // --- 드래그 앤 드롭 업로드 함수들 ---
   const handleFileChange = (e) => {
-    if (e.target.files && e.target.files[0]) setSelectedFile(e.target.files[0]);
+    if (e.target.files && e.target.files.length > 0) {
+      const nextFiles = Array.from(e.target.files);
+      setSelectedFiles((prev) => {
+        const existingKeys = new Set(prev.map((file) => `${file.name}-${file.size}-${file.lastModified}`));
+        const filesToAdd = nextFiles.filter((file) => !existingKeys.has(`${file.name}-${file.size}-${file.lastModified}`));
+        return [...prev, ...filesToAdd];
+      });
+      e.target.value = "";
+    }
   };
   const handleDragEnter = (e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(true); };
   const handleDragLeave = (e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(false); };
   const handleDragOver = (e) => { e.preventDefault(); e.stopPropagation(); };
   const handleDrop = (e) => {
     e.preventDefault(); e.stopPropagation(); setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) setSelectedFile(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const droppedFiles = Array.from(e.dataTransfer.files);
+      setSelectedFiles((prev) => {
+        const existingKeys = new Set(prev.map((file) => `${file.name}-${file.size}-${file.lastModified}`));
+        const filesToAdd = droppedFiles.filter((file) => !existingKeys.has(`${file.name}-${file.size}-${file.lastModified}`));
+        return [...prev, ...filesToAdd];
+      });
+    }
   };
 
-  // 파일 업로드 후 텍스트 추출 상태를 주기적으로 확인하는 폴링 함수
-  const startExtractionPolling = async (fileId, token) => {
+  const currentReviewFile = uploadedReviewFiles[reviewFileIndex];
+  const isLastReviewFile = reviewFileIndex === uploadedReviewFiles.length - 1;
+
+  // 파일 업로드 후 모든 파일의 텍스트 추출 상태를 주기적으로 확인하는 폴링 함수
+  const startExtractionPolling = async (files, token) => {
     setIsPollingExtraction(true);
     setExtractedText("");
+    setIsReviewModalOpen(false);
 
     const poll = async () => {
       try {
-        // BE 스펙: GET /files/upload/{file_id}/extraction
-        // 응답: { file_id, pending, failure, extracted_text }
-        const res = await fetch(`http://127.0.0.1:8000/files/upload/${fileId}/extraction`, {
-          method: 'GET',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-          },
-        });
+        const statuses = await Promise.all(files.map(async (file) => {
+          // BE 스펙: GET /files/upload/{file_id}/extraction
+          // 응답: { file_id, pending, failure, extracted_text }
+          const res = await fetch(`http://127.0.0.1:8000/files/upload/${file.file_id}/extraction`, {
+            method: 'GET',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+            },
+          });
 
-        if (!res.ok) {
-          throw new Error("텍스트 추출 상태 조회 실패");
+          if (!res.ok) {
+            throw new Error("텍스트 추출 상태 조회 실패");
+          }
+
+          const data = await res.json();
+          return {
+            fileId: file.file_id,
+            filename: file.filename,
+            pending: data.pending,
+            failure: data.failure,
+            extractedText: data.extracted_text || "",
+          };
+        }));
+
+        const failedFile = statuses.find((file) => file.failure);
+        if (failedFile) {
+          setIsPollingExtraction(false);
+          alert(`텍스트 추출에 실패했습니다: ${failedFile.filename}`);
+          return;
         }
 
-        const data = await res.json();
+        if (statuses.every((file) => !file.pending)) {
+          const reviewFiles = statuses.map((file) => ({
+            fileId: file.fileId,
+            filename: file.filename,
+            extractedText: file.extractedText,
+            isConfirmed: false,
+          }));
 
-        if (!data.pending) {
           setIsPollingExtraction(false);
-          setExtractedText(data.extracted_text || "");
+          setUploadedReviewFiles(reviewFiles);
+          setReviewFileIndex(0);
+          setExtractedText(reviewFiles[0]?.extractedText || "");
+          setIsReviewModalOpen(true);
         } else {
           // 2.5초 후 다시 조회
           setTimeout(poll, 2500);
@@ -113,8 +161,8 @@ const Dashboard = () => {
   };
 
   const handleUpload = async () => {
-    if (!selectedFile) return alert("파일을 먼저 선택해주세요!");
-    const lectureTitle = prompt("이 파일의 강의 제목을 입력해주세요:", "나의 첫번째 강의");
+    if (selectedFiles.length === 0) return alert("파일을 먼저 선택해주세요!");
+    const lectureTitle = prompt("이 파일들의 강의 제목을 입력해주세요:", "나의 첫번째 강의");
     if (!lectureTitle) return;
 
     const token = localStorage.getItem('accessToken');
@@ -127,7 +175,9 @@ const Dashboard = () => {
     setIsUploading(true);
     try {
       const formData = new FormData();
-      formData.append('file', selectedFile);
+      selectedFiles.forEach((file) => {
+        formData.append('files', file);
+      });
       formData.append('lecture_title', lectureTitle);
 
       const uploadRes = await fetch('http://127.0.0.1:8000/files/upload', {
@@ -138,26 +188,57 @@ const Dashboard = () => {
         },
       });
 
-      if (!uploadRes.ok) throw new Error("업로드 실패");
+      if (!uploadRes.ok) {
+        const err = await uploadRes.json().catch(() => null);
+        throw new Error(err?.detail || "업로드 실패");
+      }
       const uploadData = await uploadRes.json();
-      const fileId = uploadData.file_id;
-      setUploadedFileId(fileId);
+      const uploadedFiles = uploadData.uploaded_files || [];
+      if (uploadedFiles.length === 0) throw new Error("업로드된 파일 정보를 찾을 수 없습니다.");
 
       alert("업로드 완료! AI가 문서를 분석 중입니다. 잠시만 기다려주세요.");
 
-      // 업로드 직후 텍스트 추출 상태를 폴링
-      await startExtractionPolling(fileId, token);
+      if (uploadedFiles.every((file) => file.extraction_pending === false)) {
+        const reviewFiles = uploadedFiles.map((file) => ({
+          fileId: file.file_id,
+          filename: file.filename,
+          extractedText: file.extracted_text || "",
+          isConfirmed: false,
+        }));
+
+        setUploadedReviewFiles(reviewFiles);
+        setReviewFileIndex(0);
+        setExtractedText(reviewFiles[0]?.extractedText || "");
+        setIsReviewModalOpen(true);
+      } else {
+        // 업로드 직후 텍스트 추출 상태를 폴링
+        await startExtractionPolling(uploadedFiles, token);
+      }
 
     } catch (error) {
       console.error("에러 발생:", error);
-      alert("서버 통신 중 오류가 발생했습니다.");
+      alert(error.message || "서버 통신 중 오류가 발생했습니다.");
     } finally {
       setIsUploading(false);
     }
   };
 
+  const handleCancelReview = () => {
+    setIsReviewModalOpen(false);
+    setExtractedText("");
+    setUploadedReviewFiles([]);
+    setReviewFileIndex(0);
+  };
+
+  const handleExtractedTextChange = (value) => {
+    setExtractedText(value);
+    setUploadedReviewFiles((prev) => prev.map((file, index) => (
+      index === reviewFileIndex ? { ...file, extractedText: value } : file
+    )));
+  };
+
   const handleConfirm = async () => {
-    if (!uploadedFileId) return;
+    if (!currentReviewFile) return;
 
     const token = localStorage.getItem('accessToken');
     if (!token) {
@@ -166,8 +247,24 @@ const Dashboard = () => {
       return;
     }
 
+    setIsSubmittingReview(true);
     try {
-      const res = await fetch(`http://127.0.0.1:8000/files/confirm/${uploadedFileId}`, {
+      const textFormData = new FormData();
+      textFormData.append('text_content', extractedText);
+
+      const saveRes = await fetch(`http://127.0.0.1:8000/files/upload/${currentReviewFile.fileId}/text`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+        },
+        body: textFormData,
+      });
+
+      if (!saveRes.ok) {
+        throw new Error("수정 텍스트 저장 실패");
+      }
+
+      const res = await fetch(`http://127.0.0.1:8000/files/confirm/${currentReviewFile.fileId}`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -185,12 +282,29 @@ const Dashboard = () => {
 
       const data = await res.json();
 
+      if (!isLastReviewFile) {
+        const nextIndex = reviewFileIndex + 1;
+        setUploadedReviewFiles((prev) => prev.map((file, index) => (
+          index === reviewFileIndex ? { ...file, extractedText, isConfirmed: true } : file
+        )));
+        setReviewFileIndex(nextIndex);
+        setExtractedText(uploadedReviewFiles[nextIndex]?.extractedText || "");
+        return;
+      }
+
+      if (data.status === "awaiting_other_files") {
+        alert(data.message || "아직 검토가 필요한 파일이 있습니다.");
+        return;
+      }
+
       navigate('/chat', {
         state: { sessionId: data.session_id, firstQuestion: data.first_question },
       });
     } catch (error) {
       console.error("확정 처리 중 에러:", error);
       alert("확정 처리 중 오류가 발생했습니다.");
+    } finally {
+      setIsSubmittingReview(false);
     }
   };
 
@@ -297,19 +411,27 @@ const Dashboard = () => {
               style={{ ...sectionCardStyle, border: isDragging ? '3px dashed #2E7D32' : '2px dashed #4CAF50', backgroundColor: isDragging ? '#e8f5e9' : '#f0f9f0', textAlign: 'center', padding: '60px 40px' }}
             >
               <h3 style={{ fontSize: '24px', marginBottom: '15px', color: isDragging ? '#2E7D32' : '#333' }}>
-                {isDragging ? '파일을 여기에 놓아주세요! 📥' : '강의자료(PDF, 음성)파일을 여기에 드롭하세요.'}
+                {isDragging ? '파일들을 여기에 놓아주세요! 📥' : '강의자료(PDF, 음성, TXT) 파일들을 여기에 드롭하세요.'}
               </h3>
-              <p style={{ color: '#666', marginBottom: '30px' }}>파일을 끌어다 놓거나 아래 버튼을 눌러 탐색기를 열어주세요. (최대 50MB)</p>
-              <p style={{ fontSize: '13px', color: '#666', marginTop: '10px', textAlign: 'center' }}>💡 음성 파일을 업로드 할 때, 정확도를 높이기 위해 해당 강의의 pdf 파일 등의 강의자료를 함께 올리는 것이 좋습니다.</p>
+              <p style={{ color: '#666', marginBottom: '30px' }}>파일을 여러 개 끌어다 놓거나 아래 버튼을 눌러 선택해주세요. (파일당 최대 50MB)</p>
+              <p style={{ fontSize: '13px', color: '#666', marginTop: '10px', textAlign: 'center' }}>💡 음성 파일을 업로드 할 때는 정확도를 높이기 위해 해당 강의의 PDF 자료를 함께 올려주세요.</p>
 
-              <input type="file" id="file-upload" accept=".pdf, .mp3, .wav, .m4a" onChange={handleFileChange} style={{ display: 'none' }} disabled={isUploading} />
+              <input type="file" id="file-upload" accept=".pdf, .mp3, .wav, .m4a, .txt" multiple onChange={handleFileChange} style={{ display: 'none' }} disabled={isUploading} />
               <label htmlFor="file-upload" style={{ padding: '15px 40px', backgroundColor: isUploading ? '#ccc' : '#4CAF50', color: 'white', borderRadius: '30px', fontWeight: 'bold', cursor: isUploading ? 'not-allowed' : 'pointer', display: 'inline-block', transition: '0.2s', boxShadow: '0 4px 10px rgba(76, 175, 80, 0.3)' }}>
-                {selectedFile ? '파일 다시 선택' : '📁 파일 탐색기 열기'}
+                📁 파일 선택
               </label>
 
-              {selectedFile && (
-                <div style={{ marginTop: '25px', padding: '15px', backgroundColor: 'white', borderRadius: '10px', display: 'inline-block', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
-                  <p style={{ fontWeight: 'bold', color: '#333', margin: '0 0 10px 0' }}>✅ 선택됨: {selectedFile.name}</p>
+              {selectedFiles.length > 0 && (
+                <div style={{ marginTop: '25px', padding: '18px', backgroundColor: 'white', borderRadius: '12px', display: 'inline-block', minWidth: 'min(520px, 100%)', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+                  <p style={{ fontWeight: 'bold', color: '#333', margin: '0 0 12px 0' }}>✅ 선택된 파일 {selectedFiles.length}개</p>
+                  <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 16px', textAlign: 'left', maxHeight: '140px', overflowY: 'auto' }}>
+                    {selectedFiles.map((file, index) => (
+                      <li key={`${file.name}-${file.size}-${index}`} style={{ padding: '8px 10px', borderRadius: '8px', backgroundColor: '#f7faf7', color: '#444', fontSize: '13px', marginBottom: '6px', display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>📎 {file.name}</span>
+                        <span style={{ color: '#888', flexShrink: 0 }}>{(file.size / 1024 / 1024).toFixed(2)}MB</span>
+                      </li>
+                    ))}
+                  </ul>
                   <button
                     onClick={handleUpload}
                     disabled={isUploading || isPollingExtraction}
@@ -333,34 +455,14 @@ const Dashboard = () => {
 
                   {isPollingExtraction && (
                     <span style={{ fontSize: '13px', color: '#666' }}>
-                      텍스트 분석이 완료되면 확정 버튼이 활성화됩니다.
+                      모든 파일의 텍스트 분석이 완료되면 검수 화면이 열립니다.
                     </span>
                   )}
 
-                  {extractedText && (
-                    <div style={{ marginTop: '15px', textAlign: 'left' }}>
-                      <p style={{ fontSize: '14px', color: '#555', marginBottom: '8px' }}>📖 추출된 텍스트 미리보기 (일부)</p>
-                      <div style={{ maxHeight: '120px', overflowY: 'auto', padding: '10px', borderRadius: '8px', border: '1px solid #eee', backgroundColor: '#fafafa', fontSize: '13px', color: '#444', whiteSpace: 'pre-wrap' }}>
-                        {extractedText.slice(0, 500)}
-                        {extractedText.length > 500 && ' ...'}
-                      </div>
-                      <button
-                        onClick={handleConfirm}
-                        style={{
-                          marginTop: '12px',
-                          padding: '8px 24px',
-                          backgroundColor: '#2E7D32',
-                          color: 'white',
-                          border: 'none',
-                          borderRadius: '18px',
-                          cursor: 'pointer',
-                          fontWeight: 'bold',
-                          fontSize: '14px',
-                        }}
-                      >
-                        ✅ 이 내용으로 학습 시작 (확정)
-                      </button>
-                    </div>
+                  {extractedText && !isReviewModalOpen && (
+                    <p style={{ marginTop: '15px', fontSize: '14px', color: '#2E7D32', fontWeight: 'bold' }}>
+                      추출된 텍스트 검수 창이 준비되었습니다.
+                    </p>
                   )}
                 </div>
               )}
@@ -411,6 +513,110 @@ const Dashboard = () => {
 
         </div>
       </div>
+      {isReviewModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.45)', zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '24px', boxSizing: 'border-box' }}>
+          <div style={{ width: 'min(900px, 100%)', maxHeight: '88vh', backgroundColor: 'white', borderRadius: '22px', boxShadow: '0 20px 60px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ padding: '24px 30px', borderBottom: '1px solid #e9f3ea', background: 'linear-gradient(135deg, #f0f9f0 0%, #ffffff 100%)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', alignItems: 'flex-start' }}>
+                <div>
+                  <h2 style={{ margin: 0, color: '#2E7D32', fontSize: '22px' }}>추출 텍스트 검수</h2>
+                  <p style={{ margin: '8px 0 0', color: '#666', fontSize: '14px', lineHeight: 1.5 }}>
+                    AI가 추출한 내용을 파일별로 확인하고, 틀린 부분이 있다면 직접 수정해 주세요.
+                  </p>
+                </div>
+                <div style={{ padding: '8px 14px', borderRadius: '999px', backgroundColor: '#e8f5e9', color: '#2E7D32', fontWeight: 'bold', fontSize: '13px', flexShrink: 0 }}>
+                  {reviewFileIndex + 1} / {uploadedReviewFiles.length}
+                </div>
+              </div>
+              <p style={{ margin: '8px 0 0', color: '#666', fontSize: '14px', lineHeight: 1.5 }}>
+                현재 파일: <strong style={{ color: '#333' }}>{currentReviewFile?.filename}</strong>
+              </p>
+            </div>
+
+            <div style={{ padding: '24px 30px', flex: 1, minHeight: 0 }}>
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '14px', overflowX: 'auto', paddingBottom: '4px' }}>
+                {uploadedReviewFiles.map((file, index) => (
+                  <span
+                    key={file.fileId}
+                    style={{
+                      padding: '7px 11px',
+                      borderRadius: '999px',
+                      backgroundColor: index === reviewFileIndex ? '#4CAF50' : file.isConfirmed ? '#e8f5e9' : '#f3f4f6',
+                      color: index === reviewFileIndex ? 'white' : file.isConfirmed ? '#2E7D32' : '#666',
+                      fontSize: '12px',
+                      fontWeight: 'bold',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {file.isConfirmed ? '완료 · ' : ''}{file.filename}
+                  </span>
+                ))}
+              </div>
+              <textarea
+                value={extractedText}
+                onChange={(e) => handleExtractedTextChange(e.target.value)}
+                placeholder="추출된 텍스트가 여기에 표시됩니다."
+                style={{
+                  width: '100%',
+                  minHeight: '420px',
+                  maxHeight: '55vh',
+                  resize: 'vertical',
+                  overflowY: 'auto',
+                  boxSizing: 'border-box',
+                  padding: '18px',
+                  border: '1px solid #dfe8df',
+                  borderRadius: '14px',
+                  outline: 'none',
+                  fontSize: '15px',
+                  lineHeight: 1.7,
+                  color: '#333',
+                  backgroundColor: '#fbfdfb',
+                  fontFamily: 'inherit',
+                  boxShadow: 'inset 0 1px 4px rgba(0,0,0,0.04)',
+                }}
+              />
+            </div>
+
+            <div style={{ padding: '18px 30px 24px', borderTop: '1px solid #f0f0f0', display: 'flex', justifyContent: 'flex-end', gap: '12px', backgroundColor: '#fff' }}>
+              <button
+                onClick={handleCancelReview}
+                disabled={isSubmittingReview}
+                style={{
+                  padding: '12px 22px',
+                  border: '1px solid #ddd',
+                  borderRadius: '24px',
+                  backgroundColor: 'white',
+                  color: '#555',
+                  cursor: isSubmittingReview ? 'not-allowed' : 'pointer',
+                  fontWeight: 'bold',
+                }}
+              >
+                수정 취소
+              </button>
+              <button
+                onClick={handleConfirm}
+                disabled={isSubmittingReview || !extractedText.trim()}
+                style={{
+                  padding: '12px 26px',
+                  border: 'none',
+                  borderRadius: '24px',
+                  backgroundColor: isSubmittingReview || !extractedText.trim() ? '#bbb' : '#4CAF50',
+                  color: 'white',
+                  cursor: isSubmittingReview || !extractedText.trim() ? 'not-allowed' : 'pointer',
+                  fontWeight: 'bold',
+                  boxShadow: '0 6px 14px rgba(76, 175, 80, 0.25)',
+                }}
+              >
+                {isSubmittingReview
+                  ? '저장 중...'
+                  : isLastReviewFile
+                    ? '수정완료 후 채팅방으로 이동'
+                    : '이 파일 저장하고 다음 검수'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
