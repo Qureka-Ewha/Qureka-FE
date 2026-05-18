@@ -128,6 +128,8 @@ const ChatPage = () => {
   
   const [editingSessionId, setEditingSessionId] = useState(null); 
   const [editTitle, setEditTitle] = useState(''); 
+  const [deletingSessionIds, setDeletingSessionIds] = useState(new Set());
+  const [pendingDeleteSessionId, setPendingDeleteSessionId] = useState(null);
 
   // 리포트 상태 관리
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -236,9 +238,24 @@ const ChatPage = () => {
   // 🌟 4. [삭제 API 연동] DELETE 통신 적용
   const handleDeleteSession = async (e, id) => {
     e.stopPropagation(); 
-    if (!window.confirm("정말로 이 대화 기록을 삭제하시겠습니까?")) return;
+    if (deletingSessionIds.has(id)) return;
+    setPendingDeleteSessionId(id);
+  };
+
+  const confirmDeleteSession = async () => {
+    const id = pendingDeleteSessionId;
+    if (!id || deletingSessionIds.has(id)) return;
 
     const token = localStorage.getItem('accessToken');
+    if (!token) {
+      alert("로그인이 필요합니다.");
+      setPendingDeleteSessionId(null);
+      navigate('/login');
+      return;
+    }
+
+    setDeletingSessionIds(prev => new Set(prev).add(id));
+
     try {
       const res = await fetch(`http://127.0.0.1:8000/chat/sessions/${id}`, {
         method: 'DELETE',
@@ -246,14 +263,33 @@ const ChatPage = () => {
       });
 
       if (res.ok) {
+        const nextActiveSessionId = activeSessionId === id
+          ? chatHistory.find(chat => chat.session_id !== id)?.session_id || null
+          : activeSessionId;
+
         setChatHistory(prev => prev.filter(chat => chat.session_id !== id));
-        if (activeSessionId === id) setActiveSessionId(null); 
+        if (activeSessionId === id) {
+          setActiveSessionId(nextActiveSessionId);
+          setMessages([]);
+        }
+      } else if (res.status === 401) {
+        alert("로그인이 만료되었습니다. 다시 로그인해주세요.");
+        localStorage.removeItem('accessToken');
+        navigate('/login');
       } else {
-        alert("삭제에 실패했습니다.");
+        const err = await res.json().catch(() => null);
+        alert(err?.detail || "삭제에 실패했습니다.");
       }
     } catch (error) {
       console.error("삭제 에러:", error);
       alert("서버와 연결할 수 없습니다.");
+    } finally {
+      setPendingDeleteSessionId(null);
+      setDeletingSessionIds(prev => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
@@ -354,6 +390,9 @@ const ChatPage = () => {
   const containerStyle = { display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden', fontFamily: 'sans-serif', position: 'relative' };
   const sidebarStyle = { width: '280px', minWidth: '280px', backgroundColor: '#4CAF50', backgroundImage: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', color: 'white', display: 'flex', flexDirection: 'column' };
   const chatAreaStyle = { flex: 1, display: 'flex', flexDirection: 'column', backgroundColor: '#f4f5f7' };
+  const isConfirmDeleteLoading = pendingDeleteSessionId
+    ? deletingSessionIds.has(pendingDeleteSessionId)
+    : false;
 
   return (
     <div style={containerStyle}>
@@ -388,8 +427,9 @@ const ChatPage = () => {
         <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
           {chatHistory.map((chat) => {
             const sessionFiles = normalizeSessionFiles(chat);
+            const isDeleting = deletingSessionIds.has(chat.session_id);
             return (
-            <div key={chat.session_id} onClick={() => handleRoomClick(chat.session_id)} style={{ padding: '16px', marginBottom: '12px', borderRadius: '10px', cursor: 'pointer', backgroundColor: activeSessionId === chat.session_id ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.1)', fontWeight: activeSessionId === chat.session_id ? 'bold' : 'normal', boxShadow: activeSessionId === chat.session_id ? '0 2px 5px rgba(0,0,0,0.2)' : 'none', transition: 'background-color 0.2s', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div key={chat.session_id} onClick={() => !isDeleting && handleRoomClick(chat.session_id)} style={{ padding: '16px', marginBottom: '12px', borderRadius: '10px', cursor: isDeleting ? 'wait' : 'pointer', backgroundColor: activeSessionId === chat.session_id ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.1)', fontWeight: activeSessionId === chat.session_id ? 'bold' : 'normal', boxShadow: activeSessionId === chat.session_id ? '0 2px 5px rgba(0,0,0,0.2)' : 'none', transition: 'background-color 0.2s', display: 'flex', flexDirection: 'column', gap: '8px', opacity: isDeleting ? 0.6 : 1 }}>
               {editingSessionId === chat.session_id ? (
                 <div style={{ display: 'flex', width: '100%', gap: '5px' }}>
                   <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} onClick={(e) => e.stopPropagation()} autoFocus style={{ flex: 1, padding: '5px', borderRadius: '5px', border: 'none' }} />
@@ -441,19 +481,21 @@ const ChatPage = () => {
                     </span>
 
                     {/* 🗑️ 삭제 아이콘 */}
-                    <span 
-                      onClick={(e) => handleDeleteSession(e, chat.session_id)} 
-                      style={{ cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteSession(e, chat.session_id)}
+                      disabled={isDeleting}
+                      style={{ cursor: isDeleting ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', padding: 0, border: 'none', background: 'none', color: 'inherit' }}
                       title="대화 삭제"
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" 
                            style={{ transition: 'color 0.2s' }} 
-                           onMouseEnter={(e) => e.currentTarget.style.color = '#E53935'} 
+                           onMouseEnter={(e) => { if (!isDeleting) e.currentTarget.style.color = '#E53935'; }} 
                            onMouseLeave={(e) => e.currentTarget.style.color = '#888'}>
                         <polyline points="3 6 5 6 21 6"></polyline>
                         <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                       </svg>
-                    </span>
+                    </button>
                     
                   </div>
                 </div>
@@ -581,6 +623,35 @@ const ChatPage = () => {
                 </div>
               </section>
 
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingDeleteSessionId && (
+        <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0, 0, 0, 0.45)', zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+          <div style={{ width: '360px', maxWidth: 'calc(100vw - 40px)', backgroundColor: 'white', borderRadius: '18px', padding: '28px', boxShadow: '0 12px 36px rgba(0,0,0,0.25)', textAlign: 'center' }}>
+            <h3 style={{ margin: '0 0 12px', color: '#222', fontSize: '20px' }}>채팅방을 삭제하시겠습니까?</h3>
+            <p style={{ margin: '0 0 24px', color: '#666', fontSize: '14px', lineHeight: 1.5 }}>
+              삭제한 채팅방과 대화 내역은 복구할 수 없습니다.
+            </p>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+              <button
+                type="button"
+                onClick={confirmDeleteSession}
+                disabled={isConfirmDeleteLoading}
+                style={{ minWidth: '96px', padding: '11px 18px', border: 'none', borderRadius: '10px', backgroundColor: isConfirmDeleteLoading ? '#ccc' : '#E53935', color: 'white', fontWeight: 'bold', cursor: isConfirmDeleteLoading ? 'wait' : 'pointer' }}
+              >
+                {isConfirmDeleteLoading ? '삭제 중...' : '예'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingDeleteSessionId(null)}
+                disabled={isConfirmDeleteLoading}
+                style={{ minWidth: '96px', padding: '11px 18px', border: '1px solid #ddd', borderRadius: '10px', backgroundColor: 'white', color: '#333', fontWeight: 'bold', cursor: isConfirmDeleteLoading ? 'not-allowed' : 'pointer' }}
+              >
+                아니오
+              </button>
             </div>
           </div>
         </div>
