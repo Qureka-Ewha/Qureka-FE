@@ -60,42 +60,6 @@ const sessionFileLinkStyle = {
   textUnderlineOffset: '2px',
 };
 
-const buildReportTreeData = (tree) => {
-  if (!tree || typeof tree !== 'object' || Object.keys(tree).length === 0) return null;
-  if (tree.name) return tree;
-
-  const toNode = (name, value) => {
-    if (Array.isArray(value)) {
-      return {
-        name,
-        children: value.map((item, index) => {
-          if (typeof item === 'string') return { name: item };
-          if (item && typeof item === 'object') {
-            const entries = Object.entries(item);
-            if (entries.length > 0) {
-              const [childName, childValue] = entries[0];
-              return toNode(childName, childValue);
-            }
-          }
-          return { name: `개념 ${index + 1}` };
-        }),
-      };
-    }
-
-    if (value && typeof value === 'object') {
-      return {
-        name,
-        children: Object.entries(value).map(([childName, childValue]) => toNode(childName, childValue)),
-      };
-    }
-
-    return { name };
-  };
-
-  const roots = Object.entries(tree).map(([name, value]) => toNode(name, value));
-  return roots.length === 1 ? roots[0] : { name: '학습 개념', children: roots };
-};
-
 const LEARNING_STATE_LABEL = {
   understanding: 'Understanding',
   confusion: 'Confusion',
@@ -219,12 +183,10 @@ const ChatPage = () => {
 
       if (res.ok) {
         const data = await res.json();
-        const formattedTree = buildReportTreeData(data.tree);
-
-        // 변환이 끝난 예쁜 트리를 기존 data에 덮어씌워서 저장합니다.
         setReportData({
           ...data,
-          tree: formattedTree,
+          tree: data.tree,
+          node_sources: data.node_sources || {},
           timeline: Array.isArray(data.timeline) ? data.timeline : [],
         }); 
         
