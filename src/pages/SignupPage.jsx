@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { useModal } from '../context/ModalContext';
 import logo from '../assets/logo.png';
 
 const inputStyle = {
@@ -31,13 +32,14 @@ const SignupPage = () => {
   const [department, setDepartment] = useState('');
   const [grade, setGrade] = useState('');
   const navigate = useNavigate();
+  const { showAlert } = useModal();
 
   const handleSignup = async (e) => {
     e.preventDefault();
     
     // 학년이 선택되지 않았을 경우(빈 문자열)를 걸러냅니다.
     if (!grade) {
-      alert("학년을 선택해주세요.");
+      await showAlert("학년을 선택해주세요.");
       return;
     }
 
@@ -59,15 +61,15 @@ const SignupPage = () => {
       });
 
       if (response.ok) {
-        alert(`${nickname}님, 가입을 축하드립니다!`);
+        await showAlert(`${nickname}님, 가입을 축하드립니다!`);
         navigate('/login');
       } else {
         const errorData = await response.json();
-        alert(`가입 실패: ${errorData.detail || '입력 정보를 다시 확인해주세요.'}`);
+        await showAlert(`가입 실패: ${errorData.detail || '입력 정보를 다시 확인해주세요.'}`);
       }
     } catch (error) {
       console.error("서버 연결 에러:", error);
-      alert("서버와 연결할 수 없습니다.");
+      await showAlert("서버와 연결할 수 없습니다.");
     }
   };
 

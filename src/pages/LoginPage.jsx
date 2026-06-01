@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { useModal } from '../context/ModalContext';
 import logo from '../assets/logo.png';
 
 const inputStyle = {
@@ -28,6 +29,7 @@ const LoginPage = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const navigate = useNavigate();
+  const { showAlert } = useModal();
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -54,15 +56,15 @@ const LoginPage = () => {
         // 🌟 성공 시 백엔드가 준 토큰을 브라우저에 저장!
         localStorage.setItem('accessToken', data.access_token);
         
-        alert('로그인 성공!');
+        await showAlert('로그인 성공!');
         navigate('/dashboard'); // 대시보드로 이동
       } else {
         const errorData = await response.json();
-        alert(`로그인 실패: ${errorData.detail || '이메일 또는 비밀번호가 잘못되었습니다.'}`);
+        await showAlert(`로그인 실패: ${errorData.detail || '이메일 또는 비밀번호가 잘못되었습니다.'}`);
       }
     } catch (error) {
       console.error("서버 연결 에러:", error);
-      alert("서버와 연결할 수 없습니다. 백엔드가 켜져있는지 확인해주세요.");
+      await showAlert("서버와 연결할 수 없습니다. 백엔드가 켜져있는지 확인해주세요.");
     }
   };
 

@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { jwtDecode } from "jwt-decode";
+import { useModal } from '../context/ModalContext';
 import logo from '../assets/logo.png';
 
 const Dashboard = () => {
   const navigate = useNavigate();
+  const { showAlert, showConfirm, showPrompt } = useModal();
   
   // 업로드 관련 상태
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -26,9 +28,10 @@ const Dashboard = () => {
 
   // 초기 데이터 불러오기 (토큰에서 이름 꺼내기 + 세션 목록 가져오기)
   useEffect(() => {
+    const init = async () => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
-      alert("로그인이 필요합니다.");
+      await showAlert("로그인이 필요합니다.");
       navigate('/login');
       return;
     }
@@ -62,7 +65,9 @@ const Dashboard = () => {
     };
     
     fetchSessions();
-  }, [navigate]);
+    };
+    init();
+  }, [navigate, showAlert]);
 
   // --- 드래그 앤 드롭 업로드 함수들 ---
   const handleFileChange = (e) => {
@@ -129,7 +134,7 @@ const Dashboard = () => {
         const failedFile = statuses.find((file) => file.failure);
         if (failedFile) {
           setIsPollingExtraction(false);
-          alert(`텍스트 추출에 실패했습니다: ${failedFile.filename}`);
+          await showAlert(`텍스트 추출에 실패했습니다: ${failedFile.filename}`);
           return;
         }
 
@@ -153,21 +158,50 @@ const Dashboard = () => {
       } catch (error) {
         console.error("텍스트 추출 폴링 에러:", error);
         setIsPollingExtraction(false);
-        alert("텍스트 분석 상태를 확인하는 중 오류가 발생했습니다.");
+        await showAlert("텍스트 분석 상태를 확인하는 중 오류가 발생했습니다.");
       }
     };
 
     poll();
   };
 
-  const handleUpload = async () => {
-    if (selectedFiles.length === 0) return alert("파일을 먼저 선택해주세요!");
-    const lectureTitle = prompt("이 파일들의 강의 제목을 입력해주세요:", "나의 첫번째 강의");
-    if (!lectureTitle) return;
+  const handleUploadClick = async () => {
+    if (selectedFiles.length === 0) {
+      await showAlert('파일을 먼저 선택해주세요!');
+      return;
+    }
+    const title = await showPrompt('이 파일들의 강의 제목을 입력해주세요:', '나의 첫번째 강의');
+    if (title === null) return;
+    const trimmed = title.trim();
+    if (!trimmed) {
+      await showAlert('강의 제목을 입력해주세요.');
+      return;
+    }
+    executeUpload(trimmed);
+  };
 
+  const continueAfterUploadSuccess = (uploadedFiles, token) => {
+    if (uploadedFiles.every((file) => file.extraction_pending === false)) {
+      const reviewFiles = uploadedFiles.map((file) => ({
+        fileId: file.file_id,
+        filename: file.filename,
+        extractedText: file.extracted_text || '',
+        isConfirmed: false,
+      }));
+
+      setUploadedReviewFiles(reviewFiles);
+      setReviewFileIndex(0);
+      setExtractedText(reviewFiles[0]?.extractedText || '');
+      setIsReviewModalOpen(true);
+    } else {
+      startExtractionPolling(uploadedFiles, token);
+    }
+  };
+
+  const executeUpload = async (lectureTitle) => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
-      alert("로그인이 필요합니다.");
+      await showAlert("로그인이 필요합니다.");
       navigate('/login');
       return;
     }
@@ -196,28 +230,12 @@ const Dashboard = () => {
       const uploadedFiles = uploadData.uploaded_files || [];
       if (uploadedFiles.length === 0) throw new Error("업로드된 파일 정보를 찾을 수 없습니다.");
 
-      alert("업로드 완료! AI가 문서를 분석 중입니다. 잠시만 기다려주세요.");
-
-      if (uploadedFiles.every((file) => file.extraction_pending === false)) {
-        const reviewFiles = uploadedFiles.map((file) => ({
-          fileId: file.file_id,
-          filename: file.filename,
-          extractedText: file.extracted_text || "",
-          isConfirmed: false,
-        }));
-
-        setUploadedReviewFiles(reviewFiles);
-        setReviewFileIndex(0);
-        setExtractedText(reviewFiles[0]?.extractedText || "");
-        setIsReviewModalOpen(true);
-      } else {
-        // 업로드 직후 텍스트 추출 상태를 폴링
-        await startExtractionPolling(uploadedFiles, token);
-      }
+      await showAlert("업로드 완료! AI가 문서를 분석 중입니다. 잠시만 기다려주세요.");
+      continueAfterUploadSuccess(uploadedFiles, token);
 
     } catch (error) {
       console.error("에러 발생:", error);
-      alert(error.message || "서버 통신 중 오류가 발생했습니다.");
+      await showAlert(error.message || "서버 통신 중 오류가 발생했습니다.");
     } finally {
       setIsUploading(false);
     }
@@ -242,7 +260,7 @@ const Dashboard = () => {
 
     const token = localStorage.getItem('accessToken');
     if (!token) {
-      alert("로그인이 만료되었습니다. 다시 로그인해주세요.");
+      await showAlert("로그인이 만료되었습니다. 다시 로그인해주세요.");
       navigate('/login');
       return;
     }
@@ -272,7 +290,7 @@ const Dashboard = () => {
       });
 
       if (res.status === 409) {
-        alert("아직 분석 중입니다. 잠시 후 다시 시도해 주세요.");
+        await showAlert("아직 분석 중입니다. 잠시 후 다시 시도해 주세요.");
         return;
       }
 
@@ -293,7 +311,7 @@ const Dashboard = () => {
       }
 
       if (data.status === "awaiting_other_files") {
-        alert(data.message || "아직 검토가 필요한 파일이 있습니다.");
+        await showAlert(data.message || "아직 검토가 필요한 파일이 있습니다.");
         return;
       }
 
@@ -302,14 +320,15 @@ const Dashboard = () => {
       });
     } catch (error) {
       console.error("확정 처리 중 에러:", error);
-      alert("확정 처리 중 오류가 발생했습니다.");
+      await showAlert("확정 처리 중 오류가 발생했습니다.");
     } finally {
       setIsSubmittingReview(false);
     }
   };
 
-  const handleLogout = () => {
-    if (window.confirm("로그아웃 하시겠습니까?")) {
+  const handleLogout = async () => {
+    const ok = await showConfirm("로그아웃 하시겠습니까?");
+    if (ok) {
       localStorage.removeItem('accessToken');
       navigate('/login');
     }
@@ -433,7 +452,7 @@ const Dashboard = () => {
                     ))}
                   </ul>
                   <button
-                    onClick={handleUpload}
+                    onClick={handleUploadClick}
                     disabled={isUploading || isPollingExtraction}
                     style={{
                       padding: '10px 30px',

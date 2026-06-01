@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useModal } from '../context/ModalContext';
 
 const MyPage = () => {
   const navigate = useNavigate();
+  const { showAlert } = useModal();
 
   // 🌟 입력값 상태 관리 (필드 대폭 추가!)
   const [email, setEmail] = useState(''); 
@@ -21,7 +23,7 @@ const MyPage = () => {
     const fetchMyInfo = async () => {
       const token = localStorage.getItem('accessToken');
       if (!token) {
-        alert("로그인이 필요합니다.");
+        await showAlert("로그인이 필요합니다.");
         navigate('/login');
         return;
       }
@@ -47,7 +49,7 @@ const MyPage = () => {
     };
 
     fetchMyInfo();
-  }, [navigate]);
+  }, [navigate, showAlert]);
 
   // 수정된 정보 저장하기
   const handleSave = async (e) => {
@@ -55,12 +57,13 @@ const MyPage = () => {
 
     // 🚨 프론트엔드 1차 방어: 현재 비밀번호 안 적었으면 막기!
     if (!currentPassword) {
-      return alert("안전한 정보 수정을 위해 '현재 비밀번호'를 꼭 입력해주세요!");
+      await showAlert("안전한 정보 수정을 위해 '현재 비밀번호'를 꼭 입력해주세요!");
+      return;
     }
 
-    // 🚨 학년 선택 여부 체크
     if (!grade) {
-      return alert("학년을 선택해주세요.");
+      await showAlert("학년을 선택해주세요.");
+      return;
     }
 
     setIsLoading(true);
@@ -83,17 +86,16 @@ const MyPage = () => {
       });
 
       if (res.ok) {
-        alert("정보가 성공적으로 수정되었습니다! 변경된 정보를 위해 다시 로그인해주세요.");
+        await showAlert("정보가 성공적으로 수정되었습니다! 변경된 정보를 위해 다시 로그인해주세요.");
         localStorage.removeItem('accessToken'); 
         navigate('/login'); 
       } else {
-        // 백엔드에서 에러(비밀번호 틀림 등)를 보냈을 때
         const errorData = await res.json();
-        alert(errorData.detail || "정보 수정에 실패했습니다.");
+        await showAlert(errorData.detail || "정보 수정에 실패했습니다.");
       }
     } catch (error) {
       console.error("수정 에러:", error);
-      alert("서버와 통신할 수 없습니다.");
+      await showAlert("서버와 통신할 수 없습니다.");
     } finally {
       setIsLoading(false);
     }

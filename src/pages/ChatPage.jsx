@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import ReportChart from '../components/ReportChart'; 
+import ReportChart from '../components/ReportChart';
+import { useModal } from '../context/ModalContext';
 import logo from '../assets/logo.png';
 
 /** Same origin as other ChatPage fetches — used to resolve relative file URLs. */
@@ -95,6 +96,11 @@ const buildReportTreeData = (tree) => {
   return roots.length === 1 ? roots[0] : { name: '학습 개념', children: roots };
 };
 
+const LEARNING_STATE_LABEL = {
+  understanding: 'Understanding',
+  confusion: 'Confusion',
+};
+
 const getTimelineConfig = (msg) => {
   const type = msg?.type || '';
   const typeTextColorByType = {
@@ -108,7 +114,7 @@ const getTimelineConfig = (msg) => {
     badgeBg: '#E8F5E9',
     border: '#81C784',
     cardBg: '#F8FFF8',
-    label: type || (msg?.role === 'user' ? 'user' : 'ai'),
+    learningStateLabel: LEARNING_STATE_LABEL[type] || msg?.status || '',
     typeTextColor: typeTextColorByType[type] || '#2E7D32',
   };
 };
@@ -129,19 +135,19 @@ const ChatPage = () => {
   const [editingSessionId, setEditingSessionId] = useState(null); 
   const [editTitle, setEditTitle] = useState(''); 
   const [deletingSessionIds, setDeletingSessionIds] = useState(new Set());
-  const [pendingDeleteSessionId, setPendingDeleteSessionId] = useState(null);
 
   // 리포트 상태 관리
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [reportData, setReportData] = useState(null);
-  const [isReportLoading, setIsReportLoading] = useState(false); 
+  const [isReportLoading, setIsReportLoading] = useState(false);
+  const { showAlert, showConfirm } = useModal();
 
   // 1. 초기 대화 목록 불러오기
   useEffect(() => {
     const fetchSessions = async () => {
       const token = localStorage.getItem('accessToken');
       if (!token) {
-        alert("로그인이 필요합니다.");
+        await showAlert("로그인이 필요합니다.");
         navigate('/login');
         return;
       }
@@ -154,7 +160,7 @@ const ChatPage = () => {
           setChatHistory(data);
           if (!sessionId && data.length > 0) setActiveSessionId(data[0].session_id);
         } else if (res.status === 401) {
-          alert("로그인이 만료되었습니다. 다시 로그인해주세요.");
+          await showAlert("로그인이 만료되었습니다. 다시 로그인해주세요.");
           localStorage.removeItem('accessToken');
           navigate('/login');
         }
@@ -163,7 +169,7 @@ const ChatPage = () => {
       }
     };
     fetchSessions();
-  }, [navigate, sessionId]);
+  }, [navigate, sessionId, showAlert]);
 
   // 2. 방 변경 시 과거 대화 불러오기
   useEffect(() => {
@@ -199,7 +205,7 @@ const ChatPage = () => {
 // 🌟 3. [리포트] 진짜 API 찔러서 데이터 받아오기 (변환 로직 포함!)
   const handleReportClick = async () => {
     if (messages.length < 3) {
-      alert("아직 대화 로그가 부족해요! AI와 충분한 대화 후 다시 시도해보세요.");
+      await showAlert("아직 대화 로그가 부족해요! AI와 충분한 대화 후 다시 시도해보세요.");
       return;
     }
     
@@ -225,11 +231,11 @@ const ChatPage = () => {
         setIsReportModalOpen(true); // 모달창 짠!
       } else {
         const err = await res.json().catch(() => null);
-        alert(err?.detail || "리포트를 생성하는데 실패했습니다.");
+        await showAlert(err?.detail || "리포트를 생성하는데 실패했습니다.");
       }
     } catch (error) {
       console.error("리포트 에러:", error);
-      alert("서버 통신 중 에러가 발생했습니다.");
+      await showAlert("서버 통신 중 에러가 발생했습니다.");
     } finally {
       setIsReportLoading(false);
     }
@@ -237,24 +243,22 @@ const ChatPage = () => {
 
   // 🌟 4. [삭제 API 연동] DELETE 통신 적용
   const handleDeleteSession = async (e, id) => {
-    e.stopPropagation(); 
+    e.stopPropagation();
     if (deletingSessionIds.has(id)) return;
-    setPendingDeleteSessionId(id);
-  };
 
-  const confirmDeleteSession = async () => {
-    const id = pendingDeleteSessionId;
-    if (!id || deletingSessionIds.has(id)) return;
+    const ok = await showConfirm(
+      "채팅방을 삭제하시겠습니까?\n\n삭제한 채팅방과 대화 내역은 복구할 수 없습니다.",
+    );
+    if (!ok) return;
 
     const token = localStorage.getItem('accessToken');
     if (!token) {
-      alert("로그인이 필요합니다.");
-      setPendingDeleteSessionId(null);
+      await showAlert("로그인이 필요합니다.");
       navigate('/login');
       return;
     }
 
-    setDeletingSessionIds(prev => new Set(prev).add(id));
+    setDeletingSessionIds((prev) => new Set(prev).add(id));
 
     try {
       const res = await fetch(`http://127.0.0.1:8000/chat/sessions/${id}`, {
@@ -273,19 +277,18 @@ const ChatPage = () => {
           setMessages([]);
         }
       } else if (res.status === 401) {
-        alert("로그인이 만료되었습니다. 다시 로그인해주세요.");
+        await showAlert("로그인이 만료되었습니다. 다시 로그인해주세요.");
         localStorage.removeItem('accessToken');
         navigate('/login');
       } else {
         const err = await res.json().catch(() => null);
-        alert(err?.detail || "삭제에 실패했습니다.");
+        await showAlert(err?.detail || "삭제에 실패했습니다.");
       }
     } catch (error) {
       console.error("삭제 에러:", error);
-      alert("서버와 연결할 수 없습니다.");
+      await showAlert("서버와 연결할 수 없습니다.");
     } finally {
-      setPendingDeleteSessionId(null);
-      setDeletingSessionIds(prev => {
+      setDeletingSessionIds((prev) => {
         const next = new Set(prev);
         next.delete(id);
         return next;
@@ -322,11 +325,11 @@ const ChatPage = () => {
         ));
         setEditingSessionId(null); 
       } else {
-        alert("이름 수정에 실패했습니다.");
+        await showAlert("이름 수정에 실패했습니다.");
       }
     } catch (error) {
       console.error("수정 에러:", error);
-      alert("서버와 연결할 수 없습니다.");
+      await showAlert("서버와 연결할 수 없습니다.");
     }
   };
 
@@ -357,11 +360,11 @@ const ChatPage = () => {
         setMessages((prev) => [...prev, { sender: 'ai', text: replyText + sourcePages }]);
       } else {
         const err = await response.json();
-        alert(`전송 실패: ${err.detail}`);
+        await showAlert(`전송 실패: ${err.detail}`);
       }
     } catch (error) {
       console.error("채팅 에러:", error);
-      alert("서버와 연결할 수 없습니다.");
+      await showAlert("서버와 연결할 수 없습니다.");
     } finally {
       setIsLoading(false);
     }
@@ -390,10 +393,6 @@ const ChatPage = () => {
   const containerStyle = { display: 'flex', width: '100vw', height: '100vh', overflow: 'hidden', fontFamily: 'sans-serif', position: 'relative' };
   const sidebarStyle = { width: '280px', minWidth: '280px', backgroundColor: '#4CAF50', backgroundImage: 'linear-gradient(180deg, #4CAF50 0%, #2E7D32 100%)', color: 'white', display: 'flex', flexDirection: 'column' };
   const chatAreaStyle = { flex: 1, display: 'flex', flexDirection: 'column', backgroundColor: '#f4f5f7' };
-  const isConfirmDeleteLoading = pendingDeleteSessionId
-    ? deletingSessionIds.has(pendingDeleteSessionId)
-    : false;
-
   return (
     <div style={containerStyle}>
     <style>{`
@@ -607,9 +606,9 @@ const ChatPage = () => {
                             <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#2E7D32', display: 'inline-block', backgroundColor: timelineConfig.badgeBg, padding: '4px 10px', borderRadius: '15px', border: `1px solid ${timelineConfig.border}` }}>
                               {msg.role === 'user' ? '사용자' : 'Qureka AI'}
                             </span>
-                            {shouldShowLearningState && (
+                            {shouldShowLearningState && timelineConfig.learningStateLabel && (
                               <span style={{ fontSize: '13px', fontWeight: 'bold', color: timelineConfig.typeTextColor }}>
-                                {msg.type}
+                                {timelineConfig.learningStateLabel}
                               </span>
                             )}
                           </div>
@@ -628,34 +627,6 @@ const ChatPage = () => {
         </div>
       )}
 
-      {pendingDeleteSessionId && (
-        <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0, 0, 0, 0.45)', zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-          <div style={{ width: '360px', maxWidth: 'calc(100vw - 40px)', backgroundColor: 'white', borderRadius: '18px', padding: '28px', boxShadow: '0 12px 36px rgba(0,0,0,0.25)', textAlign: 'center' }}>
-            <h3 style={{ margin: '0 0 12px', color: '#222', fontSize: '20px' }}>채팅방을 삭제하시겠습니까?</h3>
-            <p style={{ margin: '0 0 24px', color: '#666', fontSize: '14px', lineHeight: 1.5 }}>
-              삭제한 채팅방과 대화 내역은 복구할 수 없습니다.
-            </p>
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <button
-                type="button"
-                onClick={confirmDeleteSession}
-                disabled={isConfirmDeleteLoading}
-                style={{ minWidth: '96px', padding: '11px 18px', border: 'none', borderRadius: '10px', backgroundColor: isConfirmDeleteLoading ? '#ccc' : '#E53935', color: 'white', fontWeight: 'bold', cursor: isConfirmDeleteLoading ? 'wait' : 'pointer' }}
-              >
-                {isConfirmDeleteLoading ? '삭제 중...' : '예'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPendingDeleteSessionId(null)}
-                disabled={isConfirmDeleteLoading}
-                style={{ minWidth: '96px', padding: '11px 18px', border: '1px solid #ddd', borderRadius: '10px', backgroundColor: 'white', color: '#333', fontWeight: 'bold', cursor: isConfirmDeleteLoading ? 'not-allowed' : 'pointer' }}
-              >
-                아니오
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
