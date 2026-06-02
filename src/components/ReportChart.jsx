@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 
 const FONT_STACK = "'Pretendard', 'Inter', system-ui, -apple-system, sans-serif";
 
-const H_GAP = 200;
-const V_GAP = 72;
+/** 부모 노드 오른쪽 ~ 자식 노드 왼쪽 사이 최소 가로 여백 (연결선 통로) */
+const H_GAP = 100;
+const V_GAP = 80;
 const FIT_PAD = 36;
 const ZOOM_MIN = 0.15;
 const ZOOM_MAX = 1.4;
@@ -21,14 +22,48 @@ const normalizeType = (type) => {
   return 'lecture';
 };
 
-/** 라벨 길이에 따른 노드 크기 (정의 포함 긴 텍스트 대응) */
-const measureNode = (label) => {
+const NODE_PAD = 14;
+const FONT_SIZE = 15;
+const ROOT_FONT_SIZE = 16;
+const LINE_HEIGHT = 1.45;
+const MIN_NODE_W = 220;
+const MIN_NODE_H = 56;
+const MAX_NODE_W = 360;
+const CHARS_PER_LINE = 26;
+
+/** 라벨 길이·폰트 크기에 맞는 노드 박스 크기 */
+const measureNode = (label, isRoot = false) => {
   const text = label || '';
-  const w = Math.min(340, Math.max(200, Math.ceil(text.length * 5.8) + 24));
-  const lineCount = Math.min(4, Math.max(1, Math.ceil(text.length / 32)));
-  const h = Math.max(48, 28 + lineCount * 15);
+  const fontSize = isRoot ? ROOT_FONT_SIZE : FONT_SIZE;
+  const lineCount = Math.min(4, Math.max(1, Math.ceil(text.length / CHARS_PER_LINE)));
+  const linePx = fontSize * LINE_HEIGHT;
+  const w = Math.min(
+    MAX_NODE_W,
+    Math.max(MIN_NODE_W, Math.ceil(text.length * (fontSize * 0.62)) + NODE_PAD * 2),
+  );
+  const h = Math.max(MIN_NODE_H, NODE_PAD * 2 + Math.ceil(lineCount * linePx));
   return { w, h };
 };
+
+const nodeLabelStyle = (color, fontSize) => ({
+  width: '100%',
+  height: '100%',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: `${NODE_PAD}px`,
+  boxSizing: 'border-box',
+  fontFamily: FONT_STACK,
+  fontSize: `${fontSize}px`,
+  fontWeight: 500,
+  color,
+  textAlign: 'center',
+  lineHeight: LINE_HEIGHT,
+  wordBreak: 'break-word',
+  overflowWrap: 'break-word',
+  overflow: 'hidden',
+  margin: 0,
+});
 
 function layoutCanonicalTree(root) {
   if (!root) return { nodes: [], edges: [], width: 0, height: 0 };
@@ -37,9 +72,13 @@ function layoutCanonicalTree(root) {
   const edges = [];
   let leafCursor = 0;
 
-  const walk = (node, depth, parent) => {
+  const walk = (node, depth, parentLayout) => {
     const children = Array.isArray(node.children) ? node.children : [];
-    const { w, h } = measureNode(node.label);
+    const { w, h } = measureNode(node.label, depth === 0);
+    const x = parentLayout
+      ? parentLayout.x + parentLayout.w + H_GAP
+      : FIT_PAD;
+
     const layoutNode = {
       id: node.id || `n-${nodes.length}`,
       label: node.label || '',
@@ -47,7 +86,7 @@ function layoutCanonicalTree(root) {
       depth,
       w,
       h,
-      x: depth * H_GAP,
+      x,
       y: 0,
       children: [],
     };
@@ -63,7 +102,7 @@ function layoutCanonicalTree(root) {
     }
 
     nodes.push(layoutNode);
-    if (parent) edges.push({ parent, child: layoutNode });
+    if (parentLayout) edges.push({ parent: parentLayout, child: layoutNode });
     return layoutNode;
   };
 
@@ -75,13 +114,15 @@ function layoutCanonicalTree(root) {
   return { nodes, edges, width, height };
 }
 
-const bezierEdge = (parent, child) => {
+/** LR 직교 커넥터 — 부모 Right Anchor → 자식 Left Anchor (노드 박스 밖) */
+const orthogonalEdge = (parent, child) => {
   const x1 = parent.x + parent.w;
   const y1 = parent.y + parent.h / 2;
   const x2 = child.x;
   const y2 = child.y + child.h / 2;
-  const c = Math.max(56, (x2 - x1) * 0.42);
-  return `M${x1},${y1} C${x1 + c},${y1} ${x2 - c},${y2} ${x2},${y2}`;
+  const corridor = Math.max(H_GAP, x2 - x1);
+  const midX = x1 + corridor / 2;
+  return `M${x1},${y1} H${midX} V${y2} H${x2}`;
 };
 
 const NodeBox = ({ node, isRoot }) => {
@@ -100,19 +141,8 @@ const NodeBox = ({ node, isRoot }) => {
           strokeWidth={1}
           style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.08))' }}
         />
-        <foreignObject x={8} y={6} width={node.w - 16} height={node.h - 12}>
-          <div
-            xmlns="http://www.w3.org/1999/xhtml"
-            style={{
-              fontFamily: FONT_STACK,
-              fontSize: 13,
-              fontWeight: 500,
-              color: '#fff',
-              textAlign: 'center',
-              lineHeight: 1.35,
-              wordBreak: 'break-word',
-            }}
-          >
+        <foreignObject x={0} y={0} width={node.w} height={node.h}>
+          <div xmlns="http://www.w3.org/1999/xhtml" style={nodeLabelStyle('#fff', ROOT_FONT_SIZE)}>
             {label}
           </div>
         </foreignObject>
@@ -131,19 +161,8 @@ const NodeBox = ({ node, isRoot }) => {
         strokeWidth={1}
         style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.05))' }}
       />
-      <foreignObject x={8} y={6} width={node.w - 16} height={node.h - 12}>
-        <div
-          xmlns="http://www.w3.org/1999/xhtml"
-          style={{
-            fontFamily: FONT_STACK,
-            fontSize: 12,
-            fontWeight: 500,
-            color: colors.text,
-            textAlign: 'center',
-            lineHeight: 1.35,
-            wordBreak: 'break-word',
-          }}
-        >
+      <foreignObject x={0} y={0} width={node.w} height={node.h}>
+        <div xmlns="http://www.w3.org/1999/xhtml" style={nodeLabelStyle(colors.text, FONT_SIZE)}>
           {label}
         </div>
       </foreignObject>
@@ -187,6 +206,26 @@ const Legend = () => (
 
 const isCanonicalTree = (data) =>
   data && typeof data === 'object' && typeof data.id === 'string' && typeof data.label === 'string';
+
+/** 렌더링 depth 안전장치: Root(0) → L1(1) → L2(2) */
+const MAX_RENDER_DEPTH = 2;
+
+const pruneTreeForDisplay = (node, depth = 0) => {
+  if (!node) return null;
+  const out = {
+    id: node.id,
+    label: node.label,
+    type: node.type,
+  };
+  if (depth >= MAX_RENDER_DEPTH || !Array.isArray(node.children)) {
+    return out;
+  }
+  out.children = node.children
+    .slice(0, 4)
+    .map((ch) => pruneTreeForDisplay(ch, depth + 1))
+    .filter(Boolean);
+  return out;
+};
 
 /** overflow:hidden 컨테이너 위에서도 페이지·모달 스크롤이 되도록 휠 전달 */
 const findScrollableParent = (el) => {
@@ -286,10 +325,15 @@ const ReportChart = ({ data }) => {
 
   offsetRef.current = offset;
 
-  const layout = useMemo(() => {
+  const displayData = useMemo(() => {
     if (!isCanonicalTree(data)) return null;
-    return layoutCanonicalTree(data);
+    return pruneTreeForDisplay(data);
   }, [data]);
+
+  const layout = useMemo(() => {
+    if (!displayData) return null;
+    return layoutCanonicalTree(displayData);
+  }, [displayData]);
 
   const fitView = useCallback(() => {
     if (!layout || !containerRef.current) return;
@@ -433,7 +477,7 @@ const ReportChart = ({ data }) => {
     cursor: isPanning ? 'grabbing' : 'grab',
   };
 
-  if (!isCanonicalTree(data) || !layout) {
+  if (!displayData || !layout) {
     return (
       <div style={{ ...containerStyle, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <p style={{ color: '#9aa0a6', fontSize: 14 }}>리포트를 다시 생성해 주세요.</p>
@@ -472,20 +516,24 @@ const ReportChart = ({ data }) => {
         style={{ position: 'relative', zIndex: 2, pointerEvents: 'none' }}
       >
         <g transform={`translate(${offset.x},${offset.y}) scale(${scale})`}>
-          {layout.edges.map(({ parent, child }) => (
-            <path
-              key={`${parent.id}-${child.id}`}
-              d={bezierEdge(parent, child)}
-              fill="none"
-              stroke="#90A4AE"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              style={{ pointerEvents: 'none' }}
-            />
-          ))}
-          {layout.nodes.map((node) => (
-            <NodeBox key={node.id} node={node} isRoot={node.id === rootNode?.id} />
-          ))}
+          <g className="mindmap-edges" style={{ pointerEvents: 'none' }}>
+            {layout.edges.map(({ parent, child }) => (
+              <path
+                key={`${parent.id}-${child.id}`}
+                d={orthogonalEdge(parent, child)}
+                fill="none"
+                stroke="#78909C"
+                strokeWidth={1.75}
+                strokeLinecap="square"
+                strokeLinejoin="miter"
+              />
+            ))}
+          </g>
+          <g className="mindmap-nodes" style={{ pointerEvents: 'auto' }}>
+            {layout.nodes.map((node) => (
+              <NodeBox key={node.id} node={node} isRoot={node.id === rootNode?.id} />
+            ))}
+          </g>
         </g>
       </svg>
     </div>
