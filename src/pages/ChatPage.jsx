@@ -546,7 +546,11 @@ const ChatPage = () => {
                 <h3 style={{ borderBottom: '2px solid #4CAF50', paddingBottom: '10px', color: '#333' }}>🌳 1. 학습 개념 마인드맵</h3>
                 <div style={{ border: '1px solid #eee', borderRadius: '15px', overflow: 'hidden', marginTop: '15px' }}>
                   {/* 백엔드에서 받은 tree 데이터를 ReportChart에 전달! */}
-                  <ReportChart data={reportData?.tree} /> 
+                  <ReportChart
+                    data={reportData?.tree}
+                    mindmap={reportData?.mindmap}
+                    nodeSources={reportData?.node_sources}
+                  /> 
                 </div>
               </section>
 

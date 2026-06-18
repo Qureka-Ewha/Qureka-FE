@@ -207,6 +207,107 @@ const Legend = () => (
 const isCanonicalTree = (data) =>
   data && typeof data === 'object' && typeof data.id === 'string' && typeof data.label === 'string';
 
+const resolveNodeType = (label, nodeSources = {}) => {
+  const mapped = nodeSources?.[label];
+  if (mapped === 'chat' || mapped === 'lecture' || mapped === 'combined' || mapped === 'both') {
+    return mapped === 'both' ? 'combined' : mapped;
+  }
+  return 'combined';
+};
+
+const makeCanonicalNode = (id, label, nodeSources, typeOverride) => ({
+  id: String(id),
+  label: String(label),
+  type: typeOverride || resolveNodeType(String(label), nodeSources),
+});
+
+/** 백엔드 nested dict tree → { id, label, children } */
+const nestedDictToCanonical = (tree, nodeSources = {}) => {
+  if (!tree || typeof tree !== 'object' || Array.isArray(tree)) return null;
+
+  const buildBranch = (key, value) => {
+    const node = makeCanonicalNode(key, key, nodeSources);
+    if (Array.isArray(value)) {
+      node.children = value
+        .filter(Boolean)
+        .map((child) => (
+          typeof child === 'string'
+            ? makeCanonicalNode(child, child, nodeSources, 'lecture')
+            : null
+        ))
+        .filter(Boolean);
+      return node;
+    }
+    if (value && typeof value === 'object') {
+      node.children = Object.entries(value)
+        .map(([childKey, childVal]) => buildBranch(childKey, childVal))
+        .filter(Boolean);
+    }
+    return node;
+  };
+
+  const entries = Object.entries(tree);
+  if (entries.length === 0) return null;
+  if (entries.length === 1) return buildBranch(entries[0][0], entries[0][1]);
+
+  return {
+    id: 'report-root',
+    label: '학습 개념',
+    type: 'combined',
+    children: entries.map(([key, value]) => buildBranch(key, value)),
+  };
+};
+
+/** 백엔드 mindmap { root, nodes, edges } → canonical tree */
+const mindmapToCanonical = (mindmap, nodeSources = {}) => {
+  if (!mindmap || typeof mindmap !== 'object') return null;
+  const nodes = Array.isArray(mindmap.nodes) ? mindmap.nodes : [];
+  if (nodes.length === 0) return null;
+
+  const nodeMap = new Map(
+    nodes
+      .filter((n) => n && (n.id || n.label))
+      .map((n) => [String(n.id || n.label), n]),
+  );
+  const childrenMap = new Map();
+  (mindmap.edges || []).forEach((edge) => {
+    if (!edge?.from || !edge?.to) return;
+    const from = String(edge.from);
+    const to = String(edge.to);
+    if (!childrenMap.has(from)) childrenMap.set(from, []);
+    childrenMap.get(from).push(to);
+  });
+
+  const buildFromId = (id, visited = new Set()) => {
+    if (visited.has(id)) return null;
+    visited.add(id);
+    const raw = nodeMap.get(id);
+    const label = raw?.label || id;
+    const node = makeCanonicalNode(id, label, nodeSources);
+    const childIds = childrenMap.get(id) || [];
+    if (childIds.length > 0) {
+      node.children = childIds
+        .map((childId) => buildFromId(String(childId), new Set(visited)))
+        .filter(Boolean);
+    }
+    return node;
+  };
+
+  const rootId = mindmap.root
+    || nodes.find((n) => n.level === 0)?.id
+    || nodes[0]?.id
+    || nodes[0]?.label;
+  if (!rootId) return null;
+  return buildFromId(String(rootId));
+};
+
+const normalizeReportTree = (tree, mindmap, nodeSources = {}) => {
+  if (isCanonicalTree(tree)) return tree;
+  const fromTree = nestedDictToCanonical(tree, nodeSources);
+  if (fromTree) return fromTree;
+  return mindmapToCanonical(mindmap, nodeSources);
+};
+
 /** 렌더링 depth 안전장치: Root(0) → L1(1) → L2(2) */
 const MAX_RENDER_DEPTH = 2;
 
@@ -314,7 +415,7 @@ const ZoomControls = ({ onZoomIn, onZoomOut, onFit, scale }) => (
   </div>
 );
 
-const ReportChart = ({ data }) => {
+const ReportChart = ({ data, mindmap, nodeSources }) => {
   const containerRef = useRef(null);
   const offsetRef = useRef({ x: FIT_PAD, y: FIT_PAD });
   const panRef = useRef({ active: false, startX: 0, startY: 0, originX: 0, originY: 0 });
@@ -326,9 +427,10 @@ const ReportChart = ({ data }) => {
   offsetRef.current = offset;
 
   const displayData = useMemo(() => {
-    if (!isCanonicalTree(data)) return null;
-    return pruneTreeForDisplay(data);
-  }, [data]);
+    const normalized = normalizeReportTree(data, mindmap, nodeSources);
+    if (!normalized) return null;
+    return pruneTreeForDisplay(normalized);
+  }, [data, mindmap, nodeSources]);
 
   const layout = useMemo(() => {
     if (!displayData) return null;
