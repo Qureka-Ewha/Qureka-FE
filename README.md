@@ -15,7 +15,7 @@ Qureka 서비스의 프론트엔드 애플리케이션으로, 자기주도 학�
 - **Routing**: React Router
 - **Data Visualization**: react-d3-tree
 - **Authentication**: jwt-decode
-- **Styling**: [사용하신 CSS 도구 작성 - 예: CSS Modules, Styled-components 등]
+- **Styling**: CSS
 
 ---
 
